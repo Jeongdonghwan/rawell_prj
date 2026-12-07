@@ -1,0 +1,155 @@
+{% from '_macros.html' import up %}
+<!doctype html>
+<html lang="ko" style="--brand: {{ site.color }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}{{ site.site_name }}{% endblock %}</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@600&display=swap">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<input type="checkbox" id="drawer" class="sr" aria-label="메뉴 열기">
+
+<div class="util pc"><div class="page">
+  <a class="home" href="{{ url_for('index') }}">{{ site.site_name }}</a>
+  <nav>
+    {% if me %}
+      <span><b>{{ me.nick }}</b>님{% if me.status != 'approved' %} · 승인 대기{% endif %}</span>
+      {% if me.is_admin %}<a href="{{ url_for('admin_members') }}">관리자</a>{% endif %}
+      <form method="post" action="{{ url_for('logout') }}">{{ csrf }}<button class="link">로그아웃</button></form>
+    {% else %}
+      <a href="{{ url_for('login') }}">로그인</a>
+      <a href="{{ url_for('signup') }}">회원가입</a>
+    {% endif %}
+  </nav>
+</div></div>
+
+<div class="page">
+  <header class="head pc">
+    <a class="title" href="{{ url_for('index') }}">
+      {% if ban.title %}<img src="{{ up(ban.title[0].image) }}" alt="{{ site.site_name }}">
+      {% else %}
+      <span class="tb">
+        <span class="tb-txt"><small>AESTHETIC · SPA</small><strong>{{ site.site_name }}</strong>{% if site.tagline %}<em>{{ site.tagline }}</em>{% endif %}</span>
+        <img src="{{ url_for('static', filename='img/title.jpg') }}" alt="">
+      </span>
+      {% endif %}
+    </a>
+  </header>
+</div>
+
+<header class="mhead mo">
+  <div class="mcover">
+    <img src="{{ up(ban.mcover[0].image) if ban.mcover else url_for('static', filename='img/title.jpg') }}" alt="">
+    <div class="mbar">
+      <a href="{{ url_for('index') }}">홈</a>
+      <span>
+        <a href="{{ url_for('search') }}">검색</a>
+        <label for="drawer">메뉴</label>
+      </span>
+    </div>
+  </div>
+  <a class="mband" href="{{ url_for('index') }}">
+    {% if ban.profile %}<img src="{{ up(ban.profile[0].image) }}" alt="">{% endif %}
+    <span><strong>{{ site.site_name }}</strong></span>
+  </a>
+  <nav class="mtabs">
+    <a href="{{ url_for('index') }}"{% if request.endpoint == 'index' %} class="on"{% endif %}>홈</a>
+    <a href="{{ url_for('popular') }}"{% if request.endpoint == 'popular' %} class="on"{% endif %}>인기</a>
+    <a href="{{ url_for('notices') }}"{% if request.endpoint == 'notices' %} class="on"{% endif %}>전체공지</a>
+  </nav>
+</header>
+
+<div class="page wrap">
+  <aside class="side">
+    <label for="drawer" class="close mo">닫기</label>
+    <section class="info">
+      <input type="radio" name="itab" id="it1" class="sr" checked><input type="radio" name="itab" id="it2" class="sr">
+      <div class="itabs"><label for="it1">카페정보</label><label for="it2">나의활동</label></div>
+      <div class="ipane p1">
+        <div class="who">
+          {% if ban.profile %}<img src="{{ up(ban.profile[0].image) }}" alt="">{% endif %}
+          <strong>{{ site.site_name }}</strong>
+        </div>
+        {% if site.intro %}<p>{{ site.intro }}</p>{% endif %}
+        {% if me.is_admin %}<a class="ilink" href="{{ url_for('admin_members') }}">카페관리</a>{% endif %}
+      </div>
+      <div class="ipane p2">
+        {% if me %}
+        <div class="who"><strong>{{ me.nick }}</strong></div>
+        <p class="m">{{ me.created[:10]|replace('-', '.') }} 가입</p>
+        <dl>
+          <div><dt>내가 쓴 게시글</dt><dd>{% if me.status == 'approved' %}<a href="{{ url_for('my_posts') }}">{{ my.pc }}개</a>{% else %}{{ my.pc }}개{% endif %}</dd></div>
+          <div><dt>내가 쓴 댓글</dt><dd>{{ my.cc }}개</dd></div>
+        </dl>
+        {% else %}
+        <p>로그인하면 내 활동을 볼 수 있습니다.</p>
+        {% endif %}
+      </div>
+    </section>
+
+    {% if not me %}
+      <a class="btn fill" href="{{ url_for('signup') }}">카페 가입하기</a>
+      <a class="btn" href="{{ url_for('login') }}">로그인</a>
+    {% elif me.status != 'approved' %}
+      <p class="wait">가입 승인 대기 중입니다.</p>
+    {% else %}
+      <a class="btn fill" href="{{ url_for('write') }}">카페 글쓰기</a>
+    {% endif %}
+    {% if me %}
+      <div class="mine mo">
+        <span>{{ me.nick }}님</span>
+        {% if me.is_admin %}<a href="{{ url_for('admin_members') }}">관리자</a>{% endif %}
+        <form method="post" action="{{ url_for('logout') }}">{{ csrf }}<button class="link">로그아웃</button></form>
+      </div>
+    {% endif %}
+
+    <form class="search" action="{{ url_for('search') }}">
+      <input name="q" aria-label="검색어" maxlength="50"><button>검색</button>
+    </form>
+
+    <nav class="menu">
+      <ul>
+        <li><a href="{{ url_for('all_posts') }}">전체글보기</a></li>
+        <li><a href="{{ url_for('popular') }}">인기글</a></li>
+        <li><a href="{{ url_for('notices') }}">전체공지</a></li>
+      </ul>
+      {% for gr, boards in groups if boards %}
+      <h3>{{ gr.name }}</h3>
+      <ul>
+        {% for b in boards %}<li>{% if b.kind == 'label' %}<span class="lb">{{ b.name }}</span>{% else %}<a{% if b.kind == 'album' %} data-k="album"{% endif %} href="{{ url_for('board', bid=b.id) }}"{% if request.endpoint == 'board' and request.view_args.bid == b.id %} class="on" aria-current="page"{% endif %}>{{ b.name }}</a>{% endif %}</li>{% endfor %}
+      </ul>
+      {% endfor %}
+    </nav>
+
+    {% if recent_comments %}
+    <section class="recent">
+      <h3>최근 댓글</h3>
+      <ul>{% for c in recent_comments %}<li><a href="{{ url_for('post', pid=c.post_id) }}#comments">{{ c.title }}</a></li>{% endfor %}</ul>
+    </section>
+    {% endif %}
+  </aside>
+  <label for="drawer" class="dim"></label>
+
+  <main>
+    {% for msg in get_flashed_messages() %}<p class="flash">{{ msg }}</p>{% endfor %}
+    {% block content %}{% endblock %}
+  </main>
+</div>
+
+<footer class="foot"><div class="page">
+  <strong>{{ site.site_name }}</strong>
+  {% if site.tagline %}<p>{{ site.tagline }}</p>{% endif %}
+  <p>가입 신청 후 운영자 승인이 끝나면 글 본문과 후기를 볼 수 있습니다.</p>
+</div></footer>
+
+{% if not me %}
+  <a class="cta mo" href="{{ url_for('signup') }}">가입하기</a>
+{% elif me.status == 'approved' and request.endpoint not in ('write', 'edit') %}
+  <a class="cta mo" href="{{ url_for('write') }}">글쓰기</a>
+{% endif %}
+</body>
+</html>

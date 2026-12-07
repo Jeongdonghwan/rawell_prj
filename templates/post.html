@@ -1,0 +1,41 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import up %}
+{% block title %}{{ p.title }} - {{ site.site_name }}{% endblock %}
+{% block content %}
+<article class="post">
+  <a class="bn" href="{{ url_for('board', bid=p.board_id) }}">{{ p.bname }} &rsaquo;</a>
+  <h1>{% if p.notice %}<b class="tag">공지</b> {% endif %}{{ p.title }}</h1>
+  <p class="m">{{ p.nick }} · {{ p.created[:16] }} · 조회 {{ p.views + 1 }}</p>
+  <div class="body">
+    {% for i in imgs %}<img src="{{ up(i.file) }}" alt="">{% endfor %}
+    <p>{{ p.body }}</p>
+  </div>
+  <div class="acts">
+    <a class="btn sm" href="{{ url_for('board', bid=p.board_id) }}">목록</a>
+    {% if p.user_id == me.id or me.is_admin %}
+    <a class="btn sm" href="{{ url_for('edit', pid=p.id) }}">수정</a>
+    <form method="post" action="{{ url_for('delete', pid=p.id) }}" onsubmit="return confirm('삭제할까요?')">{{ csrf }}<button class="btn sm">삭제</button></form>
+    {% endif %}
+  </div>
+</article>
+
+<section class="comments" id="comments">
+  <h2>댓글 {{ comments|length }}</h2>
+  <ul>
+    {% for c in comments %}
+    <li>
+      <strong>{{ c.nick }}</strong> <span class="m">{{ c.created[:16] }}</span>
+      {% if c.user_id == me.id or me.is_admin %}
+      <form method="post" action="{{ url_for('comment_delete', cid=c.id) }}">{{ csrf }}<button class="link">삭제</button></form>
+      {% endif %}
+      <p>{{ c.body }}</p>
+    </li>
+    {% endfor %}
+  </ul>
+  <form method="post" action="{{ url_for('comment', pid=p.id) }}" class="cform">
+    {{ csrf }}
+    <textarea name="body" rows="3" maxlength="1000" required aria-label="댓글" placeholder="댓글을 남겨보세요"></textarea>
+    <button class="btn fill sm">등록</button>
+  </form>
+</section>
+{% endblock %}

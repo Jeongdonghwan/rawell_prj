@@ -1,0 +1,68 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import up %}
+{% block title %}글쓰기 - {{ site.site_name }}{% endblock %}
+{% block content %}
+<form method="post" enctype="multipart/form-data" class="write">
+  {{ csrf }}
+  <div class="bhead">
+    <h2>{{ '글쓰기' if boards is not none else '글 수정' }}</h2>
+    <div class="w-act">
+      <a class="btn sm" href="{{ '/p/' ~ p.id if p.id else '/' }}">취소</a>
+      <button class="btn sm fill">등록</button>
+    </div>
+  </div>
+  <div class="ed">
+    {% if boards is not none %}
+    <select name="board_id" required aria-label="게시판">
+      {% if not sel %}<option value="" selected disabled>게시판을 선택하세요</option>{% endif %}
+      {% for b in boards %}<option value="{{ b.id }}"{% if b.id == sel %} selected{% endif %}>{{ b.gname }} &gt; {{ b.name }}</option>{% endfor %}
+    </select>
+    {% endif %}
+    <input class="ed-t" name="title" required maxlength="100" value="{{ p.title or '' }}" placeholder="제목을 입력하세요" aria-label="제목">
+    <textarea name="body" maxlength="20000" placeholder="내용을 입력하세요" aria-label="내용">{{ p.body or '' }}</textarea>
+    {% if imgs %}
+    <div class="ed-imgs">
+      <p class="m">첨부된 사진 · 지울 사진을 선택하세요</p>
+      <div class="thumbs">
+        {% for i in imgs %}<label><img src="{{ up(i.file) }}" alt=""><span><input type="checkbox" name="del_img" value="{{ i.id }}"> 삭제</span></label>{% endfor %}
+      </div>
+    </div>
+    {% endif %}
+    <div class="ed-bar">
+      <label class="ed-file">사진 첨부
+        <input type="file" name="images" multiple accept="image/jpeg,image/png,image/gif,image/webp">
+      </label>
+      <span class="m">JPG · PNG · GIF · WEBP, 여러 장 가능(최대 20장), 합계 30MB 이하</span>
+      {% if me.is_admin %}
+      <label class="chk"><input type="checkbox" name="notice" value="1"{% if p.notice %} checked{% endif %}> 공지로 등록 (모든 게시판 상단 고정)</label>
+      {% endif %}
+    </div>
+    <div class="thumbs ed-prev" id="prev" hidden></div>
+  </div>
+  <div class="w-foot">
+    <a class="btn" href="{{ '/p/' ~ p.id if p.id else '/' }}">취소</a>
+    <button class="btn fill">등록</button>
+  </div>
+</form>
+<script>
+// 사진을 여러 번 나눠 골라도 쌓이게 한다(기본 동작은 새로 고르면 앞의 것이 지워짐). 미리보기를 누르면 빠진다.
+const inp = document.querySelector('.ed-file input'), box = document.getElementById('prev'), dt = new DataTransfer();
+function draw() {
+  inp.files = dt.files;
+  box.replaceChildren(...[...dt.files].map((f, i) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.title = '누르면 빠집니다';
+    b.append(Object.assign(new Image(), { src: URL.createObjectURL(f), alt: f.name }));
+    b.onclick = () => { dt.items.remove(i); draw(); };
+    return b;
+  }));
+  box.hidden = !dt.files.length;
+}
+inp.onchange = () => {
+  const have = new Set([...dt.files].map(f => f.name + f.size));
+  for (const f of inp.files) if (!have.has(f.name + f.size)) dt.items.add(f);
+  draw();
+};
+inp.addEventListener('cancel', draw);
+</script>
+{% endblock %}

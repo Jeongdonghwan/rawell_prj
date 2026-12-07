@@ -1,0 +1,42 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import up, plist, album, wlist %}
+{% block content %}
+<div class="pc">
+  <section class="gate">
+    {% if not ban.cover %}
+    <div class="cv">
+      <img src="{{ url_for('static', filename='img/cover.jpg') }}" alt="">
+      <div class="cv-txt">
+        <small>{{ site.site_name }}</small>
+        <p class="cv-h">{{ site.cover_line1 }}{% if site.cover_line1 and site.cover_line2 %}<br>{% endif %}{{ site.cover_line2 }}</p>
+        {% if site.cover_phone %}<p class="tel"><i>{{ site.cover_label }}</i>{{ site.cover_phone }}</p>{% endif %}
+      </div>
+    </div>
+    {% endif %}
+    {% for b in ban.cover %}
+      {% if b.link %}<a href="{{ b.link }}"><img src="{{ up(b.image) }}" alt=""></a>{% else %}<img src="{{ up(b.image) }}" alt="">{% endif %}
+    {% endfor %}
+    {% if ban.best %}
+    <h2>{{ site.best_title }}</h2>
+    <div class="best">
+      {% for b in ban.best %}
+        {% if b.link %}<a href="{{ b.link }}"><img src="{{ up(b.image) }}" alt=""></a>{% else %}<img src="{{ up(b.image) }}" alt="">{% endif %}
+      {% endfor %}
+    </div>
+    {% endif %}
+  </section>
+
+  <div class="widgets">
+    {% for b, rows in widgets %}
+    <section>
+      <div class="bhead"><h2>{{ b.name }}</h2><a href="{{ url_for('board', bid=b.id) }}">더보기 &rsaquo;</a></div>
+      {% if b.kind == 'album' %}{{ album(rows) }}{% else %}{{ wlist(rows) }}{% endif %}
+    </section>
+    {% endfor %}
+  </div>
+</div>
+
+<div class="mo">
+  {{ plist(recent) }}
+</div>
+{% endblock %}

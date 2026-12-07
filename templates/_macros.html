@@ -1,0 +1,62 @@
+{% macro up(name) %}{{ url_for('static', filename='uploads/' ~ name) }}{% endmacro %}
+
+{% macro day(p) %}{{ p.created[2:10]|replace('-', '.') }}{% endmacro %}
+
+{% macro pic() %}<svg class="pic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" role="img" aria-label="사진 있음"><rect x="1.7" y="2.7" width="12.6" height="10.6"/><circle cx="5.6" cy="6.4" r="1.2"/><path d="M2 12l3.8-3.6 2.6 2.4 2.4-2.2 3.2 3"/></svg>{% endmacro %}
+
+{% macro plist(rows, show_board=false) %}
+<ul class="plist">
+{% if rows %}<li class="th" aria-hidden="true"><span>제목</span><span>작성자</span><span>작성일</span><span>조회</span></li>{% endif %}
+{% for p in rows %}
+  <li{% if p.notice %} class="notice"{% endif %}>
+    <a href="{{ url_for('post', pid=p.id) }}">
+      <span class="t">{% if p.notice %}<b class="tag">공지</b> {% endif %}{% if show_board %}<span class="bn">[{{ p.bname }}]</span> {% endif %}{{ p.title }}{% if p.thumb %} {{ pic() }}{% endif %}{% if p.cc %} <em>[{{ p.cc }}]</em>{% endif %}</span>
+      <span class="c">{{ p.nick }}</span><span class="c">{{ day(p) }}</span><span class="c">{{ p.views|num }}</span>
+      <span class="m">{{ p.nick }} · {{ day(p) }} · 조회 {{ p.views|num }}</span>
+      {% if p.thumb %}<img src="{{ up(p.thumb) }}" alt="" loading="lazy">{% endif %}
+    </a>
+  </li>
+{% else %}
+  <li class="empty">등록된 글이 없습니다.</li>
+{% endfor %}
+</ul>
+{% endmacro %}
+
+{% macro wlist(rows) %}
+<ul class="wlist">
+{% for p in rows %}
+  <li{% if p.notice %} class="notice"{% endif %}>
+    {% if p.notice %}<b class="tag">공지</b>{% endif %}
+    <a href="{{ url_for('post', pid=p.id) }}">{{ p.title }}</a>{% if p.thumb %}{{ pic() }}{% endif %}{% if p.cc %}<em>[{{ p.cc }}]</em>{% endif %}
+    <span>{{ p.views|num }}</span>
+  </li>
+{% else %}
+  <li class="empty">등록된 글이 없습니다.</li>
+{% endfor %}
+</ul>
+{% endmacro %}
+
+{% macro album(rows) %}
+<ul class="album">
+{% for p in rows %}
+  <li>
+    <a href="{{ url_for('post', pid=p.id) }}">
+      <span class="ph">{% if p.thumb %}<img src="{{ up(p.thumb) }}" alt="" loading="lazy">{% endif %}</span>
+      <strong>{{ p.title }}</strong>
+      <span class="m">{{ p.nick }}</span>
+      <span class="m">{{ day(p) }} · 조회 {{ p.views|num }}</span>
+    </a>
+  </li>
+{% else %}
+  <li class="empty">등록된 글이 없습니다.</li>
+{% endfor %}
+</ul>
+{% endmacro %}
+
+{% macro pager(page, more) %}
+<div class="pager">
+  {% if page > 1 %}<a href="{{ url_for(request.endpoint, **dict(request.view_args, q=request.args.get('q'), page=page - 1)) }}">이전</a>{% endif %}
+  <span>{{ page }}</span>
+  {% if more %}<a href="{{ url_for(request.endpoint, **dict(request.view_args, q=request.args.get('q'), page=page + 1)) }}">다음</a>{% endif %}
+</div>
+{% endmacro %}

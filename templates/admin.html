@@ -1,0 +1,175 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import up, pager with context %}
+{% block title %}관리자 - {{ site.site_name }}{% endblock %}
+{% block content %}
+<nav class="atabs">
+  {% for ep, label in [('admin_members', '회원'), ('admin_posts', '글'), ('admin_boards', '게시판'), ('admin_banners', '배너·이미지'), ('admin_settings', '사이트 설정')] %}
+  <a href="{{ url_for(ep) }}"{% if request.endpoint == ep or (tab == 'user' and ep == 'admin_members') %} class="on"{% endif %}>{{ label }}</a>
+  {% endfor %}
+</nav>
+
+{% if tab == 'members' %}
+<div class="scroll">
+<table class="atable">
+  <tr><th>아이디</th><th>닉네임</th><th>가입일</th><th>글</th><th>상태</th><th>처리</th></tr>
+  {% for u in users %}
+  <tr{% if u.status == 'pending' %} class="hl"{% endif %}>
+    <td><a href="{{ url_for('admin_user_edit', uid=u.id) }}">{{ u.username }}</a></td><td>{{ u.nick }}</td><td>{{ u.created[:10] }}</td><td>{{ u.pc }}</td>
+    <td>{{ '운영자' if u.is_admin else {'pending': '승인 대기', 'approved': '승인', 'blocked': '정지'}[u.status] }}</td>
+    <td class="btns">
+      <a class="btn sm" href="{{ url_for('admin_user_edit', uid=u.id) }}">정보·수정</a>
+      {% if not u.is_admin %}
+        {% for act, label in [('approve', '정지 해제' if u.status == 'blocked' else '승인'), ('block', '정지'), ('delete', '삭제')] if not (act == 'approve' and u.status == 'approved') and not (act == 'block' and u.status == 'blocked') %}
+        <form method="post" action="{{ url_for('admin_user', uid=u.id, act=act) }}"{% if act != 'approve' %} onsubmit="return confirm('{{ label }}할까요?')"{% endif %}>{{ csrf }}<button class="btn sm{% if act == 'approve' %} fill{% endif %}">{{ label }}</button></form>
+        {% endfor %}
+      {% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+</table>
+</div>
+
+{% elif tab == 'user' %}
+{% set st = {'pending': '승인 대기', 'approved': '승인', 'blocked': '정지'} %}
+<p class="aback"><a href="{{ url_for('admin_members') }}">← 회원 목록</a></p>
+<dl class="ainfo">
+  <div><dt>아이디</dt><dd>{{ u.username }}</dd></div>
+  <div><dt>닉네임</dt><dd>{{ u.nick }}</dd></div>
+  <div><dt>상태</dt><dd>{{ '운영자' if u.is_admin else st[u.status] }}</dd></div>
+  <div><dt>가입일</dt><dd>{{ u.created[:16] }}</dd></div>
+  <div><dt>쓴 글</dt><dd>{{ pc }}</dd></div>
+  <div><dt>쓴 댓글</dt><dd>{{ cc }}</dd></div>
+</dl>
+
+<h3 class="ah">회원 수정</h3>
+<form method="post" class="form">
+  {{ csrf }}
+  <label>닉네임 <input name="nick" required minlength="2" maxlength="12" value="{{ u.nick }}"></label>
+  <label>새 비밀번호 <small>바꿀 때만 입력 · 8자 이상</small><input type="password" name="pw" minlength="8" autocomplete="new-password"></label>
+  {% if not u.is_admin %}
+  <label>상태
+    <select name="status">{% for k, v in st.items() %}<option value="{{ k }}"{% if k == u.status %} selected{% endif %}>{{ v }}</option>{% endfor %}</select>
+    <small>정지하면 바로 로그아웃되고 다시 로그인할 수 없습니다.</small>
+  </label>
+  {% endif %}
+  <button class="btn fill">저장</button>
+</form>
+
+<h3 class="ah">최근 쓴 글</h3>
+<table class="atable">
+  <tr><th>게시판</th><th>제목</th><th>날짜</th><th>조회</th></tr>
+  {% for p in rows %}
+  <tr><td>{{ p.bname }}</td><td><a href="{{ url_for('post', pid=p.id) }}">{{ p.title }}</a></td><td>{{ p.created[:10] }}</td><td>{{ p.views }}</td></tr>
+  {% else %}
+  <tr><td colspan="4" class="empty">쓴 글이 없습니다.</td></tr>
+  {% endfor %}
+</table>
+
+{% elif tab == 'posts' %}
+<div class="scroll">
+<table class="atable">
+  <tr><th>게시판</th><th>제목</th><th>작성자</th><th>날짜</th><th>조회</th><th>처리</th></tr>
+  {% for p in rows %}
+  <tr>
+    <td>{{ p.bname }}</td>
+    <td><a href="{{ url_for('post', pid=p.id) }}">{% if p.notice %}<b class="tag">공지</b> {% endif %}{{ p.title }}</a></td>
+    <td>{{ p.nick }}</td><td>{{ p.created[:10] }}</td><td>{{ p.views }}</td>
+    <td class="btns">
+      <form method="post" action="{{ url_for('admin_notice', pid=p.id) }}">{{ csrf }}<input type="hidden" name="page" value="{{ page }}"><button class="btn sm">{{ '고정 해제' if p.notice else '상단 고정' }}</button></form>
+      <a class="btn sm" href="{{ url_for('edit', pid=p.id) }}">수정</a>
+      <form method="post" action="{{ url_for('delete', pid=p.id) }}" onsubmit="return confirm('삭제할까요?')">{{ csrf }}<input type="hidden" name="back" value="admin"><button class="btn sm">삭제</button></form>
+    </td>
+  </tr>
+  {% else %}
+  <tr><td colspan="6" class="empty">등록된 글이 없습니다.</td></tr>
+  {% endfor %}
+</table>
+</div>
+{{ pager(page, more) }}
+
+{% elif tab == 'boards' %}
+<p class="m">순서 숫자가 작을수록 위에 나옵니다. "메인"에 1, 2, 3…을 넣으면 그 순서로 PC 메인 화면에 나오고, 0이면 안 나옵니다. "메뉴 글자만"은 글 없이 메뉴에 한 줄(전화번호·영업시간 등)만 보여 줍니다.</p>
+{% for gr, boards in all_groups %}
+<section class="agroup">
+  <form method="post" class="arow head">
+    {{ csrf }}<input type="hidden" name="id" value="{{ gr.id }}">
+    <input name="name" value="{{ gr.name }}" required maxlength="30" aria-label="그룹 이름">
+    <input name="ord" type="number" value="{{ gr.ord }}" aria-label="순서" class="num">
+    <button class="btn sm" name="act" value="group_save">그룹 저장</button>
+    <button class="btn sm" name="act" value="group_del" onclick="return confirm('그룹을 삭제할까요?')">삭제</button>
+  </form>
+  {% for b in boards %}
+  <form method="post" class="arow">
+    {{ csrf }}<input type="hidden" name="id" value="{{ b.id }}">
+    <input name="name" value="{{ b.name }}" required maxlength="30" aria-label="게시판 이름">
+    <select name="group_id" aria-label="그룹">{% for g2, _ in all_groups %}<option value="{{ g2.id }}"{% if g2.id == b.group_id %} selected{% endif %}>{{ g2.name }}</option>{% endfor %}</select>
+    <select name="kind" aria-label="형태"><option value="list">목록형</option><option value="album"{% if b.kind == 'album' %} selected{% endif %}>앨범형</option><option value="label"{% if b.kind == 'label' %} selected{% endif %}>메뉴 글자만</option></select>
+    <input name="ord" type="number" value="{{ b.ord }}" aria-label="순서" class="num">
+    <label><input type="checkbox" name="admin_only"{% if b.admin_only %} checked{% endif %}> 운영자만 작성</label>
+    <label>메인 <input name="main_slot" type="number" min="0" value="{{ b.main_slot }}" class="num"></label>
+    <label><input type="checkbox" name="hidden"{% if b.hidden %} checked{% endif %}> 숨김</label>
+    <button class="btn sm" name="act" value="board_save">저장</button>
+    <button class="btn sm" name="act" value="board_del" onclick="return confirm('게시판을 삭제할까요?')">삭제</button>
+  </form>
+  {% endfor %}
+  <form method="post" class="arow add">
+    {{ csrf }}<input type="hidden" name="group_id" value="{{ gr.id }}">
+    <input name="name" required maxlength="30" placeholder="새 게시판 이름" aria-label="새 게시판 이름">
+    <select name="kind" aria-label="형태"><option value="list">목록형</option><option value="album">앨범형</option><option value="label">메뉴 글자만</option></select>
+    <label><input type="checkbox" name="admin_only"> 운영자만 작성</label>
+    <button class="btn sm fill" name="act" value="board_add">게시판 추가</button>
+  </form>
+</section>
+{% endfor %}
+<form method="post" class="arow add">
+  {{ csrf }}
+  <input name="name" required maxlength="30" placeholder="새 그룹 이름" aria-label="새 그룹 이름">
+  <input name="ord" type="number" value="99" aria-label="순서" class="num">
+  <button class="btn sm fill" name="act" value="group_add">그룹 추가</button>
+</form>
+
+{% elif tab == 'banners' %}
+<form method="post" enctype="multipart/form-data" class="arow add">
+  {{ csrf }}
+  <select name="pos" aria-label="위치">{% for k, v in POS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select>
+  <input type="file" name="image" required accept="image/jpeg,image/png,image/gif,image/webp" aria-label="이미지">
+  <input name="link" placeholder="누르면 이동할 주소 (선택)" maxlength="300" aria-label="링크">
+  <input name="ord" type="number" value="0" aria-label="순서" class="num">
+  <button class="btn sm fill">추가</button>
+</form>
+<p class="m">"1장" 항목은 순서가 가장 앞선 이미지 한 장만 쓰입니다. 추천 베스트 샵 배너는 2열로 나열됩니다.</p>
+<div class="scroll">
+<table class="atable">
+  <tr><th>위치</th><th>이미지</th><th>링크</th><th>순서</th><th>처리</th></tr>
+  {% for b in banners %}
+  <tr>
+    <td>{{ POS.get(b.pos, b.pos) }}</td><td><img src="{{ up(b.image) }}" alt="" class="prev"></td><td>{{ b.link }}</td><td>{{ b.ord }}</td>
+    <td class="btns"><form method="post" onsubmit="return confirm('삭제할까요?')">{{ csrf }}<input type="hidden" name="act" value="del"><input type="hidden" name="id" value="{{ b.id }}"><button class="btn sm">삭제</button></form></td>
+  </tr>
+  {% else %}
+  <tr><td colspan="5" class="empty">등록된 이미지가 없습니다.</td></tr>
+  {% endfor %}
+</table>
+</div>
+
+{% elif tab == 'settings' %}
+<form method="post" class="form">
+  {{ csrf }}
+  <label>사이트 이름 <input name="site_name" value="{{ site.site_name }}" required maxlength="60"></label>
+  <label>한 줄 소개 (타이틀 배너가 없을 때 이름 아래 표시) <input name="tagline" value="{{ site.tagline }}" maxlength="100"></label>
+  <label>소개글 (왼쪽 정보 상자) <textarea name="intro" rows="3" maxlength="500">{{ site.intro }}</textarea></label>
+  <label>추천 샵 영역 제목 <input name="best_title" value="{{ site.best_title }}" maxlength="60"></label>
+  <fieldset>
+    <legend>기본 대문 문구 (배너·이미지 탭에서 대문 이미지를 올리면 이미지가 대신 나옵니다)</legend>
+    <div class="form">
+      <label>첫째 줄 <input name="cover_line1" value="{{ site.cover_line1 }}" maxlength="60"></label>
+      <label>둘째 줄 (굵게) <input name="cover_line2" value="{{ site.cover_line2 }}" maxlength="60"></label>
+      <label>전화번호 위 작은 글 <input name="cover_label" value="{{ site.cover_label }}" maxlength="20"></label>
+      <label>전화번호 (비우면 숨김) <input name="cover_phone" value="{{ site.cover_phone }}" maxlength="30"></label>
+    </div>
+  </fieldset>
+  <label>포인트 색 (글쓰기 버튼·위젯 제목·모바일 띠) <input type="color" name="color" value="{{ site.color }}"></label>
+  <button class="btn fill">저장</button>
+</form>
+{% endif %}
+{% endblock %}

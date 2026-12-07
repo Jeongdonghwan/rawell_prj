@@ -1,0 +1,646 @@
+"""카페형 커뮤니티 사이트 — Flask + SQLite 단일 파일.
+
+실행:        python app.py                       (개발 서버 http://127.0.0.1:5050, 포트 변경은 환경변수 PORT)
+관리자 생성: python app.py admin <아이디> [비밀번호]   (비밀번호 생략 시 입력창)
+"""
+import os
+import re
+import secrets
+import sqlite3
+import sys
+import time
+import uuid
+from functools import wraps
+
+from flask import Flask, abort, flash, g, redirect, render_template, request, session, url_for
+from markupsafe import Markup
+from werkzeug.security import check_password_hash, generate_password_hash
+
+BASE = os.path.dirname(os.path.abspath(__file__))
+DB = os.environ.get('CAFE_DB') or os.path.join(BASE, 'instance', 'cafe.db')
+UPLOAD = os.path.join(BASE, 'static', 'uploads')
+os.makedirs(os.path.dirname(DB), exist_ok=True)
+os.makedirs(UPLOAD, exist_ok=True)
+
+PER = 20
+DEFAULTS = {
+    'site_name': '대한민국 100대 에스테틱 스파',
+    'tagline': '에스테틱 살롱 대표 브랜드',
+    'intro': '',
+    'best_title': '이달의 추천 베스트 샵!',
+    'color': '#c2456a',
+    # 대문 이미지를 올리지 않았을 때 나오는 기본 대문의 문구
+    'cover_line1': '카페 가입 후 운영자 승인이 완료되면',
+    'cover_line2': '모든 글과 후기를 보실 수 있습니다',
+    'cover_label': '예약문의',
+    'cover_phone': '',
+}
+POS = {
+    'title': 'PC 타이틀 배너 (1장)',
+    'cover': '메인 대문 이미지',
+    'best': '추천 베스트 샵 배너',
+    'mcover': '모바일 커버 (1장)',
+    'profile': '프로필 이미지 (1장)',
+}
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS user(
+  id INTEGER PRIMARY KEY, username TEXT UNIQUE NOT NULL, pw TEXT NOT NULL, nick TEXT UNIQUE NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending', is_admin INTEGER NOT NULL DEFAULT 0,
+  created TEXT NOT NULL DEFAULT (datetime('now','localtime')));
+CREATE TABLE IF NOT EXISTS board_group(
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL, ord INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS board(
+  id INTEGER PRIMARY KEY, group_id INTEGER NOT NULL REFERENCES board_group(id), name TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'list', admin_only INTEGER NOT NULL DEFAULT 0,
+  hidden INTEGER NOT NULL DEFAULT 0, main_slot INTEGER NOT NULL DEFAULT 0, ord INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS post(
+  id INTEGER PRIMARY KEY, board_id INTEGER NOT NULL REFERENCES board(id),
+  user_id INTEGER NOT NULL REFERENCES user(id), title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '',
+  notice INTEGER NOT NULL DEFAULT 0, views INTEGER NOT NULL DEFAULT 0,
+  created TEXT NOT NULL DEFAULT (datetime('now','localtime')));
+CREATE TABLE IF NOT EXISTS post_image(
+  id INTEGER PRIMARY KEY, post_id INTEGER NOT NULL REFERENCES post(id) ON DELETE CASCADE, file TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS comment(
+  id INTEGER PRIMARY KEY, post_id INTEGER NOT NULL REFERENCES post(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES user(id), body TEXT NOT NULL,
+  created TEXT NOT NULL DEFAULT (datetime('now','localtime')));
+CREATE TABLE IF NOT EXISTS banner(
+  id INTEGER PRIMARY KEY, pos TEXT NOT NULL, image TEXT NOT NULL, link TEXT NOT NULL DEFAULT '',
+  ord INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS setting(k TEXT PRIMARY KEY, v TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS post_board ON post(board_id, id);
+"""
+# (그룹, [(게시판, 형태 list|album|label, 운영자만 작성, 메인 순서 0=안 나옴)])  label = 글이 없는 메뉴 안내 줄
+SEED = [
+    ('카페 안내', [('이용&가격안내', 'list', 1, 0), ('가입인사', 'list', 0, 4), ('더로웰 전체공지 ▶ 필독', 'list', 1, 1),
+                ('랜덤할인 이벤트중', 'list', 1, 0), ('더로웰 할인이벤트중', 'list', 1, 0), ('신입 이벤트중', 'list', 1, 0),
+                ('게릴라 이벤트중', 'list', 1, 0), ('로또 이벤트중', 'list', 1, 0), ('※ 블랙회원 공지 ※', 'list', 1, 0)]),
+    ('더로웰 에스테틱', [('예약 010.7389.7271', 'label', 1, 0), ('영업 AM10:00 ~ AM06:00', 'label', 1, 0),
+                   ('더로웰 출근부', 'list', 1, 0), ('더로웰 후기', 'list', 0, 3)]),
+    ('더로웰 ▶ 테라피스트', [(n, 'list', 1, 0) for n in (
+        '초희[야간반]', '한별[주간반]', '진선[주간반]', '채린[주간반]', '라희[주간반]', '지우[주간반]',
+        '하은[중간반]', '예원[주간반]', '주은[주간반]', '수정[주간반]', '윤아[중간반]', '솔미[중간반]',
+        '민주[야간반]', '수빈[야간반]', '혜린[야간반]', '새봄[야간반]', '은유[주말반]', '겨울[주말반]')]),
+    ('최고의 혜택을 드립니다', [('더로웰 갤러리', 'album', 1, 2)]),
+    ('기타', [('보관함', 'list', 1, 0)]),
+]
+
+
+def seed(con):
+    for i, (gname, boards) in enumerate(SEED):
+        gid = con.execute('INSERT INTO board_group(name, ord) VALUES(?,?)', (gname, i)).lastrowid
+        for j, (name, kind, admin_only, main) in enumerate(boards):
+            con.execute('INSERT INTO board(group_id,name,kind,admin_only,main_slot,ord) VALUES(?,?,?,?,?,?)',
+                        (gid, name, kind, admin_only, main, j))
+
+
+def init_db():
+    con = sqlite3.connect(DB)
+    con.executescript(SCHEMA)
+    if not con.execute('SELECT 1 FROM board_group').fetchone():
+        seed(con)
+    con.commit()
+    con.close()
+
+
+def secret_key():
+    path = os.path.join(os.path.dirname(DB), 'secret_key')
+    if not os.path.exists(path):
+        with open(path, 'w') as f:
+            f.write(secrets.token_hex(32))
+    with open(path) as f:
+        return f.read()
+
+
+init_db()
+app = Flask(__name__)
+app.config.update(
+    SECRET_KEY=secret_key(),
+    MAX_CONTENT_LENGTH=30 * 1024 * 1024,
+    SESSION_COOKIE_SAMESITE='Lax',
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SECURE=bool(os.environ.get('CAFE_HTTPS')),  # HTTPS 배포 시 CAFE_HTTPS=1
+)
+
+
+# ---------- DB ----------
+def db():
+    if 'db' not in g:
+        g.db = sqlite3.connect(DB)
+        g.db.row_factory = sqlite3.Row
+        g.db.execute('PRAGMA foreign_keys=ON')
+    return g.db
+
+
+@app.teardown_appcontext
+def close_db(_):
+    con = g.pop('db', None)
+    if con:
+        con.close()
+
+
+def q(sql, *a):
+    return db().execute(sql, a).fetchall()
+
+
+def q1(sql, *a):
+    return db().execute(sql, a).fetchone()
+
+
+def run(sql, *a):
+    cur = db().execute(sql, a)
+    db().commit()
+    return cur.lastrowid
+
+
+# ---------- 공통 ----------
+@app.before_request
+def before():
+    g.user = None
+    if request.endpoint == 'static':
+        return
+    if 'csrf' not in session:
+        session['csrf'] = secrets.token_hex(16)
+    if request.method == 'POST' and not secrets.compare_digest(session['csrf'], request.form.get('csrf', '')):
+        abort(400)
+    if 'uid' in session:
+        g.user = q1("SELECT * FROM user WHERE id=? AND status!='blocked'", session['uid'])
+        if not g.user:
+            session.pop('uid')
+
+
+@app.context_processor
+def ctx():
+    if request.endpoint == 'static':
+        return {}
+    site = {**DEFAULTS, **{r['k']: r['v'] for r in q('SELECT * FROM setting')}}
+    groups = [(gr, q('SELECT * FROM board WHERE group_id=? AND hidden=0 ORDER BY ord, id', gr['id']))
+              for gr in q('SELECT * FROM board_group ORDER BY ord, id')]
+    ban = {}
+    recent_comments = q('SELECT c.post_id, p.title FROM comment c JOIN post p ON p.id=c.post_id '
+                        'JOIN board b ON b.id=p.board_id WHERE b.hidden=0 ORDER BY c.id DESC LIMIT 5')
+    for b in q('SELECT * FROM banner ORDER BY ord, id'):
+        ban.setdefault(b['pos'], []).append(b)
+    my = g.user and q1('SELECT (SELECT COUNT(*) FROM post WHERE user_id=?) pc, '
+                       '(SELECT COUNT(*) FROM comment WHERE user_id=?) cc', g.user['id'], g.user['id'])
+    return dict(
+        site=site, groups=groups, ban=ban, me=g.user, my=my, recent_comments=recent_comments,
+        csrf=Markup('<input type="hidden" name="csrf" value="%s">' % session.get('csrf', '')),
+    )
+
+
+@app.template_filter('num')
+def num(n):
+    return f'{n / 10000:.1f}만' if n >= 10000 else f'{n:,}'
+
+
+def approved(f):
+    @wraps(f)
+    def w(*a, **k):
+        if not g.user:
+            return redirect(url_for('login', next=request.path if request.method == 'GET' else None))
+        if g.user['status'] != 'approved':
+            flash('가입 승인 후 이용할 수 있습니다.')
+            return redirect(url_for('index'))
+        return f(*a, **k)
+    return w
+
+
+def admin(f):
+    @wraps(f)
+    def w(*a, **k):
+        if not g.user:
+            return redirect(url_for('login', next=request.path))
+        if not g.user['is_admin']:
+            abort(403)
+        return f(*a, **k)
+    return w
+
+
+MAGIC = {b'\xff\xd8\xff': 'jpg', b'\x89PNG': 'png', b'GIF8': 'gif', b'RIFF': 'webp'}
+
+
+def save_image(f):
+    """파일 앞부분으로 이미지인지 확인하고, 확장자·이름은 서버가 정한다."""
+    if not f or not f.filename:
+        return None
+    head = f.read(12)
+    f.seek(0)
+    ext = next((e for m, e in MAGIC.items() if head.startswith(m)), None)
+    if ext == 'webp' and head[8:12] != b'WEBP':
+        ext = None
+    if not ext:
+        flash('jpg, png, gif, webp 이미지만 올릴 수 있습니다.')
+        return None
+    name = uuid.uuid4().hex + '.' + ext
+    f.save(os.path.join(UPLOAD, name))
+    return name
+
+
+def remove_file(name):
+    try:
+        os.remove(os.path.join(UPLOAD, name))
+    except OSError:
+        pass
+
+
+POST_SQL = """SELECT p.*, u.nick, b.name bname, b.admin_only,
+  (SELECT file FROM post_image WHERE post_id=p.id ORDER BY id LIMIT 1) thumb,
+  (SELECT COUNT(*) FROM comment WHERE post_id=p.id) cc
+  FROM post p JOIN user u ON u.id=p.user_id JOIN board b ON b.id=p.board_id """
+
+
+def posts(where='1', args=(), order='p.id DESC', limit=PER, offset=0):
+    # where/order 는 코드 안의 고정 문자열만 넘긴다 (사용자 입력은 args 로).
+    return q(POST_SQL + f'WHERE b.hidden=0 AND ({where}) ORDER BY {order} LIMIT ? OFFSET ?', *args, limit, offset)
+
+
+def listing(title, where='1', args=(), order='p.id DESC', **extra):
+    page = max(1, request.args.get('page', 1, type=int))
+    rows = posts(where, args, order, PER + 1, (page - 1) * PER)
+    return render_template('list.html', title=title, rows=rows[:PER], more=len(rows) > PER, page=page, **extra)
+
+
+# ---------- 보기 ----------
+@app.route('/')
+def index():
+    # 목록형 위젯은 전체공지를 맨 위에 붙인다. 앨범형은 그 게시판 사진 6장.
+    widgets = [(b, posts('p.board_id=?', (b['id'],), limit=6) if b['kind'] == 'album' else
+                posts('p.board_id=? OR p.notice=1', (b['id'],), 'p.notice DESC, p.id DESC', 13))
+               for b in q("SELECT * FROM board WHERE hidden=0 AND main_slot>0 AND kind!='label' ORDER BY main_slot, id")]
+    return render_template('index.html', recent=posts(limit=14), widgets=widgets)
+
+
+@app.route('/my')
+@approved
+def my_posts():
+    return listing('내가 쓴 글', 'p.user_id=?', (g.user['id'],), show_board=True)
+
+
+@app.route('/all')
+def all_posts():
+    return listing('전체글보기', show_board=True)
+
+
+@app.route('/popular')
+def popular():
+    return listing('인기글', order='p.views DESC, p.id DESC', show_board=True)
+
+
+@app.route('/notices')
+def notices():
+    return listing('전체공지', 'p.notice=1', show_board=True)
+
+
+@app.route('/search')
+def search():
+    kw = request.args.get('q', '').strip()[:50]
+    like = '%' + kw + '%'
+    if not kw:
+        return render_template('list.html', title='검색', rows=[], more=False, page=1, kw='')
+    if g.user and g.user['status'] == 'approved':
+        return listing(f'검색: {kw}', 'p.title LIKE ? OR p.body LIKE ?', (like, like), show_board=True, kw=kw)
+    return listing(f'검색: {kw}', 'p.title LIKE ?', (like,), show_board=True, kw=kw)  # 미승인은 제목만
+
+
+@app.route('/b/<int:bid>')
+def board(bid):
+    b = q1("SELECT * FROM board WHERE id=? AND hidden=0 AND kind!='label'", bid) or abort(404)
+    where = 'p.board_id=?' if b['kind'] == 'album' else 'p.board_id=? OR p.notice=1'  # 공지는 모든 목록 맨 위
+    return listing(b['name'], where, (bid,), 'p.notice DESC, p.id DESC', board=b)
+
+
+@app.route('/p/<int:pid>')
+@approved
+def post(pid):
+    p = q1(POST_SQL + 'WHERE p.id=? AND (b.hidden=0 OR ?)', pid, g.user['is_admin']) or abort(404)
+    run('UPDATE post SET views=views+1 WHERE id=?', pid)
+    return render_template(
+        'post.html', p=p,
+        imgs=q('SELECT * FROM post_image WHERE post_id=? ORDER BY id', pid),
+        comments=q('SELECT c.*, u.nick FROM comment c JOIN user u ON u.id=c.user_id WHERE c.post_id=? ORDER BY c.id', pid))
+
+
+# ---------- 글쓰기 ----------
+def writable_boards():
+    sql = "SELECT b.*, gr.name gname FROM board b JOIN board_group gr ON gr.id=b.group_id WHERE b.hidden=0 AND b.kind!='label'"
+    if not g.user['is_admin']:
+        sql += ' AND b.admin_only=0'
+    return q(sql + ' ORDER BY gr.ord, gr.id, b.ord, b.id')
+
+
+def add_images(pid):
+    for f in request.files.getlist('images')[:20]:
+        name = save_image(f)
+        if name:
+            run('INSERT INTO post_image(post_id, file) VALUES(?,?)', pid, name)
+
+
+def post_fields():
+    f = request.form
+    notice = 1 if g.user['is_admin'] and f.get('notice') else 0
+    return f.get('title', '').strip()[:100], f.get('body', '').strip()[:20000], notice
+
+
+@app.route('/write', methods=['GET', 'POST'])
+@approved
+def write():
+    boards = writable_boards()
+    if request.method == 'POST':
+        bid = request.form.get('board_id', type=int)
+        if bid not in [b['id'] for b in boards]:
+            abort(403)
+        title, body, notice = post_fields()
+        if title:
+            pid = run('INSERT INTO post(board_id,user_id,title,body,notice) VALUES(?,?,?,?,?)',
+                      bid, g.user['id'], title, body, notice)
+            add_images(pid)
+            return redirect(url_for('post', pid=pid))
+        flash('제목을 입력하세요.')
+    sel = request.values.get('board_id', type=int) or request.args.get('board', type=int)
+    return render_template('form.html', boards=boards, sel=sel, p=request.form, imgs=[])
+
+
+def own_post(pid):
+    p = q1('SELECT * FROM post WHERE id=?', pid) or abort(404)
+    if p['user_id'] != g.user['id'] and not g.user['is_admin']:
+        abort(403)
+    return p
+
+
+@app.route('/p/<int:pid>/edit', methods=['GET', 'POST'])
+@approved
+def edit(pid):
+    p = own_post(pid)
+    if request.method == 'POST':
+        title, body, notice = post_fields()
+        if title:
+            run('UPDATE post SET title=?, body=?, notice=? WHERE id=?', title, body, notice, pid)
+            for iid in request.form.getlist('del_img', type=int):
+                img = q1('SELECT * FROM post_image WHERE id=? AND post_id=?', iid, pid)
+                if img:
+                    remove_file(img['file'])
+                    run('DELETE FROM post_image WHERE id=?', iid)
+            add_images(pid)
+            return redirect(url_for('post', pid=pid))
+        flash('제목을 입력하세요.')
+    return render_template('form.html', boards=None, p=p,
+                           imgs=q('SELECT * FROM post_image WHERE post_id=? ORDER BY id', pid))
+
+
+@app.post('/p/<int:pid>/delete')
+@approved
+def delete(pid):
+    p = own_post(pid)
+    for img in q('SELECT file FROM post_image WHERE post_id=?', pid):
+        remove_file(img['file'])
+    run('DELETE FROM post WHERE id=?', pid)  # 사진·댓글은 CASCADE
+    if request.form.get('back') == 'admin':
+        return redirect(url_for('admin_posts'))
+    return redirect(url_for('board', bid=p['board_id']))
+
+
+@app.post('/p/<int:pid>/comment')
+@approved
+def comment(pid):
+    q1('SELECT 1 FROM post WHERE id=?', pid) or abort(404)
+    body = request.form.get('body', '').strip()[:1000]
+    if body:
+        run('INSERT INTO comment(post_id,user_id,body) VALUES(?,?,?)', pid, g.user['id'], body)
+    return redirect(url_for('post', pid=pid) + '#comments')
+
+
+@app.post('/c/<int:cid>/delete')
+@approved
+def comment_delete(cid):
+    c = q1('SELECT * FROM comment WHERE id=?', cid) or abort(404)
+    if c['user_id'] != g.user['id'] and not g.user['is_admin']:
+        abort(403)
+    run('DELETE FROM comment WHERE id=?', cid)
+    return redirect(url_for('post', pid=c['post_id']) + '#comments')
+
+
+# ---------- 회원 ----------
+# ponytail: 메모리 보관·아이디 기준 제한(프록시 뒤에서도 동작). 워커를 여러 개 띄우면 DB로 옮긴다.
+FAILS = {}
+
+
+@app.route('/signup', methods=['GET', 'POST'])
+def signup():
+    if request.method == 'POST':
+        f = request.form
+        name, pw, nick = f.get('username', '').strip().lower(), f.get('pw', ''), f.get('nick', '').strip()
+        if not re.fullmatch(r'[a-z0-9_]{4,20}', name):
+            flash('아이디는 영문 소문자·숫자 4~20자입니다.')
+        elif len(pw) < 8:
+            flash('비밀번호는 8자 이상입니다.')
+        elif pw != f.get('pw2', ''):
+            flash('비밀번호 확인이 일치하지 않습니다.')
+        elif not 2 <= len(nick) <= 12:
+            flash('닉네임은 2~12자입니다.')
+        else:
+            try:
+                uid = run('INSERT INTO user(username, pw, nick) VALUES(?,?,?)', name, generate_password_hash(pw), nick)
+            except sqlite3.IntegrityError:
+                flash('이미 사용 중인 아이디 또는 닉네임입니다.')
+            else:
+                session.clear()
+                session['uid'] = uid
+                flash('가입 신청이 접수되었습니다. 운영자 승인 후 글 보기와 글쓰기가 가능합니다.')
+                return redirect(url_for('index'))
+    return render_template('auth.html', mode='signup')
+
+
+@app.route('/login', methods=['GET', 'POST'])
+def login():
+    if request.method == 'POST':
+        name = request.form.get('username', '').strip().lower()
+        now = time.time()
+        fails = [t for t in FAILS.get(name, []) if now - t < 600]
+        u = q1('SELECT * FROM user WHERE username=?', name)
+        if len(fails) >= 5:
+            flash('로그인 시도가 너무 많습니다. 10분 뒤 다시 시도하세요.')
+        elif not u or not check_password_hash(u['pw'], request.form.get('pw', '')):
+            if len(FAILS) > 10000:
+                FAILS.clear()
+            FAILS[name] = fails + [now]
+            flash('아이디 또는 비밀번호가 맞지 않습니다.')
+        elif u['status'] == 'blocked':
+            flash('이용이 제한된 계정입니다.')
+        else:
+            session.clear()
+            session['uid'] = u['id']
+            nxt = request.form.get('next', '')
+            ok = nxt.startswith('/') and not nxt.startswith('//') and '\\' not in nxt
+            return redirect(nxt if ok else url_for('index'))
+    return render_template('auth.html', mode='login')
+
+
+@app.post('/logout')
+def logout():
+    session.clear()
+    return redirect(url_for('index'))
+
+
+# ---------- 관리자 ----------
+@app.route('/admin/')
+@admin
+def admin_members():
+    users = q("SELECT u.*, (SELECT COUNT(*) FROM post WHERE user_id=u.id) pc FROM user u "
+              "ORDER BY u.status='pending' DESC, u.id DESC")
+    return render_template('admin.html', tab='members', users=users)
+
+
+@app.post('/admin/user/<int:uid>/<act>')
+@admin
+def admin_user(uid, act):
+    u = q1('SELECT * FROM user WHERE id=?', uid) or abort(404)
+    if u['is_admin']:
+        abort(403)
+    if act == 'approve':
+        run("UPDATE user SET status='approved' WHERE id=?", uid)
+    elif act == 'block':
+        run("UPDATE user SET status='blocked' WHERE id=?", uid)
+    elif act == 'delete':
+        if q1('SELECT 1 FROM post WHERE user_id=? UNION SELECT 1 FROM comment WHERE user_id=?', uid, uid):
+            flash('글이나 댓글이 있는 회원은 삭제 대신 정지하세요.')
+        else:
+            run('DELETE FROM user WHERE id=?', uid)
+    else:
+        abort(404)
+    return redirect(url_for('admin_members'))
+
+
+@app.route('/admin/user/<int:uid>', methods=['GET', 'POST'])
+@admin
+def admin_user_edit(uid):
+    """회원 정보 보기 + 수정(닉네임·비밀번호 재설정·상태)."""
+    u = q1('SELECT * FROM user WHERE id=?', uid) or abort(404)
+    if request.method == 'POST':
+        f = request.form
+        nick, pw, status = f.get('nick', '').strip(), f.get('pw', ''), f.get('status')
+        if not 2 <= len(nick) <= 12:
+            flash('닉네임은 2~12자입니다.')
+        elif pw and len(pw) < 8:
+            flash('비밀번호는 8자 이상입니다.')
+        elif q1('SELECT 1 FROM user WHERE nick=? AND id!=?', nick, uid):
+            flash('이미 사용 중인 닉네임입니다.')
+        else:
+            run('UPDATE user SET nick=? WHERE id=?', nick, uid)
+            if pw:
+                run('UPDATE user SET pw=? WHERE id=?', generate_password_hash(pw), uid)
+            if not u['is_admin'] and status in ('pending', 'approved', 'blocked'):  # 운영자 상태는 못 바꿈
+                run('UPDATE user SET status=? WHERE id=?', status, uid)
+            flash('저장했습니다.')
+        return redirect(url_for('admin_user_edit', uid=uid))
+    return render_template(
+        'admin.html', tab='user', u=u,
+        pc=q1('SELECT COUNT(*) n FROM post WHERE user_id=?', uid)['n'],
+        cc=q1('SELECT COUNT(*) n FROM comment WHERE user_id=?', uid)['n'],
+        rows=posts('p.user_id=?', (uid,), 'p.id DESC', 10))
+
+
+@app.route('/admin/posts')
+@admin
+def admin_posts():
+    page = max(1, request.args.get('page', 1, type=int))
+    rows = q(POST_SQL + 'ORDER BY p.id DESC LIMIT ? OFFSET ?', PER + 1, (page - 1) * PER)
+    return render_template('admin.html', tab='posts', rows=rows[:PER], more=len(rows) > PER, page=page)
+
+
+@app.post('/admin/post/<int:pid>/notice')
+@admin
+def admin_notice(pid):
+    run('UPDATE post SET notice=1-notice WHERE id=?', pid)
+    return redirect(url_for('admin_posts', page=request.form.get('page', type=int)))
+
+
+@app.route('/admin/boards', methods=['GET', 'POST'])
+@admin
+def admin_boards():
+    if request.method == 'POST':
+        f = request.form
+        act, i, name, ordv = f.get('act'), f.get('id', type=int), f.get('name', '').strip()[:30], f.get('ord', 0, type=int)
+        gid = f.get('group_id', type=int)
+        kind = f.get('kind') if f.get('kind') in ('list', 'album', 'label') else 'list'
+        ms = f.get('main_slot', '')  # 메인 순서: 숫자, 0이면 메인에 안 나옴
+        flags = [1 if f.get(k) else 0 for k in ('admin_only', 'hidden')] + [int(ms) if ms.isdigit() else 1 if ms else 0]
+        if act == 'group_add' and name:
+            run('INSERT INTO board_group(name, ord) VALUES(?,?)', name, ordv)
+        elif act == 'group_save' and name:
+            run('UPDATE board_group SET name=?, ord=? WHERE id=?', name, ordv, i)
+        elif act == 'group_del':
+            if q1('SELECT 1 FROM board WHERE group_id=?', i):
+                flash('게시판이 있는 그룹은 삭제할 수 없습니다.')
+            else:
+                run('DELETE FROM board_group WHERE id=?', i)
+        elif act in ('board_add', 'board_save') and name and q1('SELECT 1 FROM board_group WHERE id=?', gid):
+            if act == 'board_add':
+                run('INSERT INTO board(group_id,name,kind,ord,admin_only,hidden,main_slot) VALUES(?,?,?,?,?,?,?)',
+                    gid, name, kind, ordv, *flags)
+            else:
+                run('UPDATE board SET group_id=?,name=?,kind=?,ord=?,admin_only=?,hidden=?,main_slot=? WHERE id=?',
+                    gid, name, kind, ordv, *flags, i)
+        elif act == 'board_del':
+            if q1('SELECT 1 FROM post WHERE board_id=?', i):
+                flash('글이 있는 게시판은 삭제할 수 없습니다. 숨김을 사용하세요.')
+            else:
+                run('DELETE FROM board WHERE id=?', i)
+        else:
+            flash('입력값을 확인하세요.')
+        return redirect(url_for('admin_boards'))
+    all_groups = [(gr, q('SELECT * FROM board WHERE group_id=? ORDER BY ord, id', gr['id']))
+                  for gr in q('SELECT * FROM board_group ORDER BY ord, id')]
+    return render_template('admin.html', tab='boards', all_groups=all_groups)
+
+
+@app.route('/admin/banners', methods=['GET', 'POST'])
+@admin
+def admin_banners():
+    if request.method == 'POST':
+        f = request.form
+        if f.get('act') == 'del':
+            b = q1('SELECT * FROM banner WHERE id=?', f.get('id', type=int))
+            if b:
+                remove_file(b['image'])
+                run('DELETE FROM banner WHERE id=?', b['id'])
+        elif f.get('pos') in POS:
+            name = save_image(request.files.get('image'))
+            link = f.get('link', '').strip()[:300]
+            if not link.startswith(('http://', 'https://', '/')):
+                link = ''
+            if name:
+                run('INSERT INTO banner(pos,image,link,ord) VALUES(?,?,?,?)', f['pos'], name, link, f.get('ord', 0, type=int))
+        return redirect(url_for('admin_banners'))
+    return render_template('admin.html', tab='banners', banners=q('SELECT * FROM banner ORDER BY pos, ord, id'), POS=POS)
+
+
+@app.route('/admin/settings', methods=['GET', 'POST'])
+@admin
+def admin_settings():
+    if request.method == 'POST':
+        for k in DEFAULTS:
+            v = request.form.get(k, '').strip()[:500]
+            if k == 'color' and not re.fullmatch(r'#[0-9a-fA-F]{6}', v):
+                v = DEFAULTS['color']
+            run('INSERT INTO setting(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v', k, v)
+        flash('저장했습니다.')
+        return redirect(url_for('admin_settings'))
+    return render_template('admin.html', tab='settings')
+
+
+if __name__ == '__main__':
+    if sys.argv[1:2] == ['admin'] and len(sys.argv) in (3, 4):
+        import getpass
+        pw = sys.argv[3] if len(sys.argv) == 4 else getpass.getpass('비밀번호: ')
+        if len(pw) < 8:
+            sys.exit('비밀번호는 8자 이상이어야 합니다.')
+        con = sqlite3.connect(DB)
+        nick = '운영자' if not con.execute("SELECT 1 FROM user WHERE nick='운영자'").fetchone() else '운영자_' + sys.argv[2]
+        con.execute("INSERT INTO user(username,pw,nick,status,is_admin) VALUES(?,?,?,'approved',1) "
+                    "ON CONFLICT(username) DO UPDATE SET pw=excluded.pw, status='approved', is_admin=1",
+                    (sys.argv[2].lower(), generate_password_hash(pw), nick))
+        con.commit()
+        print('관리자 계정 준비 완료:', sys.argv[2].lower())
+    else:
+        app.run(port=int(os.environ.get('PORT', 5050)))

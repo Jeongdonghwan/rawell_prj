@@ -1,0 +1,18 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import plist, album, pager with context %}
+{% block title %}{{ title }} - {{ site.site_name }}{% endblock %}
+{% block content %}
+<div class="bhead">
+  <h2>{{ title }}</h2>
+  {% if me and me.status == 'approved' and (not board or not board.admin_only or me.is_admin) %}
+  <a class="btn sm" href="{{ url_for('write', board=board.id if board else None) }}">글쓰기</a>
+  {% endif %}
+</div>
+{% if kw is defined %}
+<form class="search wide" action="{{ url_for('search') }}">
+  <input name="q" value="{{ kw }}" aria-label="검색어" maxlength="50"><button>검색</button>
+</form>
+{% endif %}
+{% if board and board.kind == 'album' %}{{ album(rows) }}{% else %}{{ plist(rows, show_board) }}{% endif %}
+{{ pager(page, more) }}
+{% endblock %}

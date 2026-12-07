@@ -1,0 +1,66 @@
+{% set is_login = mode == 'login' %}
+<!doctype html>
+<html lang="ko" style="--brand: {{ site.color }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ '로그인' if is_login else '회원가입' }} - {{ site.site_name }}</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@600&display=swap">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<div class="auth-wrap">
+  <aside class="auth-side{% if is_login %} is-login{% endif %}">
+    <a class="wordmark" href="{{ url_for('index') }}">{{ site.site_name }}</a>
+    <div>
+      <p class="eyebrow">MEMBERS ONLY</p>
+      {% if is_login %}
+      <h1>승인된 회원만<br>글과 후기를 볼 수 있습니다</h1>
+      <p>가입 신청 뒤 운영자가 승인하면 같은 아이디로 바로 이용할 수 있습니다.</p>
+      {% else %}
+      <h1>가입 신청부터<br>승인까지 세 단계입니다</h1>
+      {% endif %}
+    </div>
+    <ol class="steps">
+      <li><div><b>가입 신청</b><span>아이디, 비밀번호, 닉네임만 입력합니다</span></div></li>
+      <li><div><b>운영자 승인</b><span>승인 전에는 글 제목만 보입니다</span></div></li>
+      <li><div><b>이용 시작</b><span>글 본문, 후기 사진, 댓글, 글쓰기가 열립니다</span></div></li>
+    </ol>
+  </aside>
+
+  <main class="auth-main">
+    <a class="back" href="{{ url_for('index') }}">&larr; 카페로 돌아가기</a>
+    <div class="auth-box">
+      <h2>{{ '로그인' if is_login else '회원가입' }}</h2>
+      <p class="lead">{{ '아이디와 비밀번호를 입력하세요.' if is_login else '신청 후 운영자 승인이 끝나면 이용할 수 있습니다.' }}</p>
+      <form method="post" class="form">
+        {{ csrf }}
+        {% for msg in get_flashed_messages() %}<p class="flash" role="alert">{{ msg }}</p>{% endfor %}
+        {% if is_login %}
+          <input type="hidden" name="next" value="{{ request.values.get('next', '') }}">
+          <label>아이디 <input name="username" required maxlength="20" autocomplete="username" autofocus value="{{ request.form.get('username', '') }}"></label>
+          <label>비밀번호 <input type="password" name="pw" required autocomplete="current-password"></label>
+          <button class="btn fill">로그인</button>
+        {% else %}
+          <label>아이디 <small>영문 소문자·숫자 4~20자</small>
+            <input name="username" required minlength="4" maxlength="20" pattern="[a-z0-9_]{4,20}" autocomplete="username" autofocus value="{{ request.form.get('username', '') }}"></label>
+          <label>비밀번호 <small>8자 이상</small>
+            <input type="password" name="pw" required minlength="8" autocomplete="new-password"></label>
+          <label>비밀번호 확인
+            <input type="password" name="pw2" required minlength="8" autocomplete="new-password"></label>
+          <label>닉네임 <small>글과 댓글에 표시됩니다 · 2~12자</small>
+            <input name="nick" required minlength="2" maxlength="12" value="{{ request.form.get('nick', '') }}"></label>
+          <button class="btn fill">가입 신청</button>
+        {% endif %}
+      </form>
+      <p class="switch">
+        {% if is_login %}아직 회원이 아니면<a href="{{ url_for('signup') }}">회원가입</a>
+        {% else %}이미 회원이면<a href="{{ url_for('login') }}">로그인</a>{% endif %}
+      </p>
+    </div>
+  </main>
+</div>
+</body>
+</html>
