@@ -12,7 +12,7 @@ import time
 import uuid
 from functools import wraps
 
-from flask import Flask, abort, flash, g, redirect, render_template, request, session, url_for
+from flask import Flask, abort, flash, g, redirect, render_template, request, session, url_for, jsonify
 from markupsafe import Markup
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -33,7 +33,7 @@ DEFAULTS = {
     'cover_line1': '카페 가입 후 운영자 승인이 완료되면',
     'cover_line2': '모든 글과 후기를 보실 수 있습니다',
     'cover_label': '예약문의',
-    'cover_phone': '',
+    'cover_phone': '010-7389-7271',
 }
 POS = {
     'title': 'PC 타이틀 배너 (1장)',
@@ -97,8 +97,15 @@ def seed(con):
 def init_db():
     con = sqlite3.connect(DB)
     con.executescript(SCHEMA)
-    if not con.execute('SELECT 1 FROM board_group').fetchone():
+    fresh = not con.execute('SELECT 1 FROM board_group').fetchone()
+    if fresh:
         seed(con)
+    # 인기글 고정(hot): 이 게시판의 최신 글 1개가 인기글 맨 위에 나온다. 예전 DB에는 칸을 추가한다.
+    if 'hot' not in [r[1] for r in con.execute('PRAGMA table_info(board)')]:
+        con.execute('ALTER TABLE board ADD COLUMN hot INTEGER NOT NULL DEFAULT 0')
+        fresh = True
+    if fresh:
+        con.execute("UPDATE board SET hot=1 WHERE name='더로웰 출근부'")
     con.commit()
     con.close()
 
@@ -169,11 +176,31 @@ def before():
             session.pop('uid')
 
 
+def settings():
+    return {**DEFAULTS, **{r['k']: r['v'] for r in q('SELECT * FROM setting')}}
+
+
+@app.template_filter('tel')
+def tel(v):
+    return re.sub(r'[^0-9+]', '', v or '')
+
+
+@app.route('/manifest.webmanifest')
+def manifest():
+    # 휴대폰 홈 화면 바로가기용
+    s = settings()
+    icons = [{'src': url_for('static', filename=f'img/icon-{n}.png'), 'sizes': f'{n}x{n}', 'type': 'image/png'} for n in (192, 512)]
+    r = jsonify(name=s['site_name'], short_name=s['site_name'][:12], start_url='/', display='standalone',
+                background_color='#ffffff', theme_color=s['color'], icons=icons)
+    r.mimetype = 'application/manifest+json'
+    return r
+
+
 @app.context_processor
 def ctx():
     if request.endpoint == 'static':
         return {}
-    site = {**DEFAULTS, **{r['k']: r['v'] for r in q('SELECT * FROM setting')}}
+    site = settings()
     groups = [(gr, q('SELECT * FROM board WHERE group_id=? AND hidden=0 ORDER BY ord, id', gr['id']))
               for gr in q('SELECT * FROM board_group ORDER BY ord, id')]
     ban = {}
@@ -284,7 +311,10 @@ def all_posts():
 
 @app.route('/popular')
 def popular():
-    return listing('인기글', order='p.views DESC, p.id DESC', show_board=True)
+    # 인기글 고정 게시판(출근부 등)의 최신 글을 맨 위에, 나머지는 조회순
+    pin = ('(p.id IN (SELECT MAX(id) FROM post WHERE board_id IN (SELECT id FROM board WHERE hot=1 AND hidden=0) '
+           'GROUP BY board_id)) DESC, ')
+    return listing('인기글', order=pin + 'p.views DESC, p.id DESC', show_board=True)
 
 
 @app.route('/notices')
@@ -564,7 +594,8 @@ def admin_boards():
         gid = f.get('group_id', type=int)
         kind = f.get('kind') if f.get('kind') in ('list', 'album', 'label') else 'list'
         ms = f.get('main_slot', '')  # 메인 순서: 숫자, 0이면 메인에 안 나옴
-        flags = [1 if f.get(k) else 0 for k in ('admin_only', 'hidden')] + [int(ms) if ms.isdigit() else 1 if ms else 0]
+        flags = [1 if f.get(k) else 0 for k in ('admin_only', 'hidden')] + [int(ms) if ms.isdigit() else 1 if ms else 0,
+                                                                         1 if f.get('hot') else 0]
         if act == 'group_add' and name:
             run('INSERT INTO board_group(name, ord) VALUES(?,?)', name, ordv)
         elif act == 'group_save' and name:
@@ -576,10 +607,10 @@ def admin_boards():
                 run('DELETE FROM board_group WHERE id=?', i)
         elif act in ('board_add', 'board_save') and name and q1('SELECT 1 FROM board_group WHERE id=?', gid):
             if act == 'board_add':
-                run('INSERT INTO board(group_id,name,kind,ord,admin_only,hidden,main_slot) VALUES(?,?,?,?,?,?,?)',
+                run('INSERT INTO board(group_id,name,kind,ord,admin_only,hidden,main_slot,hot) VALUES(?,?,?,?,?,?,?,?)',
                     gid, name, kind, ordv, *flags)
             else:
-                run('UPDATE board SET group_id=?,name=?,kind=?,ord=?,admin_only=?,hidden=?,main_slot=? WHERE id=?',
+                run('UPDATE board SET group_id=?,name=?,kind=?,ord=?,admin_only=?,hidden=?,main_slot=?,hot=? WHERE id=?',
                     gid, name, kind, ordv, *flags, i)
         elif act == 'board_del':
             if q1('SELECT 1 FROM post WHERE board_id=?', i):

@@ -174,6 +174,21 @@ def main():
     assert send(adm, '/admin/user/2/block').status_code == 302
     assert '/login' in mem.get('/p/1').headers['Location']
     admin_features(adm)
+    # 전화·문자 버튼, 홈 화면 바로가기(manifest), 인기글 고정
+    home = adm.get('/').get_data(as_text=True)
+    with m.app.app_context():
+        num = m.tel(m.settings()['cover_phone'])   # 앞 단계에서 설정을 바꿨으므로 저장된 번호로 확인
+    assert num and f'href="tel:{num}"' in home and f'href="sms:{num}"' in home and 'id="a2hs"' in home
+    assert m.tel('010-7389.7271 ') == '01073897271'
+    mf = adm.get('/manifest.webmanifest')
+    assert mf.status_code == 200 and mf.get_json()['icons'][0]['sizes'] == '192x192'
+    with m.app.app_context():
+        m.run("INSERT INTO post(board_id,user_id,title) VALUES(2,1,'OLDPIN')")
+        m.run("INSERT INTO post(board_id,user_id,title) VALUES(2,1,'NEWPIN')")
+        m.run("INSERT INTO post(board_id,user_id,title,views) VALUES(1,1,'MANYVIEWS',999)")
+        m.run('UPDATE board SET hot=1 WHERE id=2')
+    pop = adm.get('/popular').get_data(as_text=True)
+    assert pop.index('NEWPIN') < pop.index('MANYVIEWS') < pop.index('OLDPIN'), '인기글 고정 순서가 틀림'
     print('OK')
 
 
