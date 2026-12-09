@@ -170,6 +170,9 @@
     </div>
   </fieldset>
   <label>포인트 색 (글쓰기 버튼·위젯 제목·모바일 띠) <input type="color" name="color" value="{{ site.color }}"></label>
+  <label>금칙어 <small>쉼표나 줄바꿈으로 구분 · 제목, 내용, 댓글에 들어 있으면 등록되지 않습니다 · 띄어쓰기와 대소문자는 무시 · 운영자 글은 검사하지 않음</small>
+    <textarea name="banned" rows="5" maxlength="3000" placeholder="예) 단어1, 단어2">{{ site.banned }}</textarea>
+  </label>
   <button class="btn fill">저장</button>
 </form>
 {% endif %}

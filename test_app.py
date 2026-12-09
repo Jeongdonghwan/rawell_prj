@@ -117,12 +117,12 @@ def admin_features(adm):
 
     # --- 사이트 설정: 전 항목 저장 → 화면 반영, 잘못된 색은 기본값
     vals = dict(site_name='테스트 스파', tagline='한줄소개X', intro='소개글X', best_title='추천X',
-                color='#112233', cover_line1='첫줄X', cover_line2='둘째줄X', cover_label='문의X', cover_phone='010-0000-0000')
+                color='#112233', cover_line1='첫줄X', cover_line2='둘째줄X', cover_label='문의X', cover_phone='010-0000-0000', banned='금칙X')
     assert set(vals) == set(m.DEFAULTS), '설정 항목이 테스트와 다름'
     send(adm, '/admin/settings', **vals)
     home = adm.get('/').get_data(as_text=True)
     for k, v in vals.items():
-        if k != 'best_title':                                # 추천 제목은 추천 배너가 있을 때만 표시
+        if k not in ('best_title', 'banned'):                              # 추천 제목은 추천 배너가 있을 때만 표시
             assert v in home, k + ' 가 메인에 반영 안 됨'
     form = adm.get('/admin/settings').get_data(as_text=True)
     assert all(v in form for v in vals.values())
@@ -174,6 +174,27 @@ def main():
     assert send(adm, '/admin/user/2/block').status_code == 302
     assert '/login' in mem.get('/p/1').headers['Location']
     admin_features(adm)
+    # 금칙어: 제목·내용·댓글 차단(띄어쓰기·대소문자 무시), 쓰던 내용 유지, 운영자는 통과
+    def row(sql, *a):
+        with m.app.app_context():
+            return m.q1(sql, *a)
+    with m.app.app_context():
+        m.run("INSERT INTO setting(k,v) VALUES('banned','나쁜말, SPAM\n') ON CONFLICT(k) DO UPDATE SET v=excluded.v")
+        m.run("UPDATE user SET status='approved' WHERE id=2")
+        n0 = m.q1('SELECT COUNT(*) n FROM post')['n']
+        c0 = m.q1('SELECT COUNT(*) n FROM comment')['n']
+        mine = m.run("INSERT INTO post(board_id,user_id,title,body) VALUES(2,2,'내글','원래내용')")
+    assert send(mem, '/login', username='user1', pw='newpass123').status_code == 302   # 앞에서 정지돼 로그아웃된 상태
+    r = send(mem, '/write', board_id=2, title='안녕', body='이건 나쁜 말 입니다 KEEPME')
+    assert r.status_code == 200 and '금칙어' in r.get_data(as_text=True) and 'KEEPME' in r.get_data(as_text=True)
+    assert send(mem, '/write', board_id=2, title='sp am 광고', body='x').status_code == 200
+    r = send(mem, f'/p/{mine}/edit', title='내글', body='나쁜말 EDITKEEP')
+    assert r.status_code == 200 and 'EDITKEEP' in r.get_data(as_text=True)
+    send(mem, f'/p/{mine}/comment', body='spam')
+    assert row('SELECT body FROM post WHERE id=?', mine)['body'] == '원래내용'
+    assert row('SELECT COUNT(*) n FROM post')['n'] == n0 + 1 and row('SELECT COUNT(*) n FROM comment')['n'] == c0
+    assert send(mem, '/write', board_id=2, title='정상 글', body='ok').status_code == 302
+    assert send(adm, '/write', board_id=2, title='나쁜말 안내', body='x').status_code == 302   # 운영자는 통과
     # 전화·문자 버튼, 홈 화면 바로가기(manifest), 인기글 고정
     home = adm.get('/').get_data(as_text=True)
     with m.app.app_context():

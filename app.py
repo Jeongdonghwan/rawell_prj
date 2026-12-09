@@ -34,6 +34,7 @@ DEFAULTS = {
     'cover_line2': '모든 글과 후기를 보실 수 있습니다',
     'cover_label': '예약문의',
     'cover_phone': '010-7389-7271',
+    'banned': '',
 }
 POS = {
     'title': 'PC 타이틀 배너 (1장)',
@@ -366,10 +367,26 @@ def add_images(pid):
             run('INSERT INTO post_image(post_id, file) VALUES(?,?)', pid, name)
 
 
+def banned_in(*texts):
+    """금칙어가 들어 있으면 그 단어를 돌려준다. 띄어쓰기·대소문자는 무시하고, 운영자 글은 검사하지 않는다."""
+    if g.user['is_admin']:
+        return None
+    text = re.sub(r'\s+', '', ' '.join(texts)).lower()
+    for w in re.split(r'[,\n]', settings()['banned']):
+        w = re.sub(r'\s+', '', w).lower()
+        if w and w in text:
+            return w
+    return None
+
+
 def post_fields():
+    """(제목, 내용, 공지 여부, 오류 문구). 오류가 있으면 저장하지 않는다."""
     f = request.form
     notice = 1 if g.user['is_admin'] and f.get('notice') else 0
-    return f.get('title', '').strip()[:100], f.get('body', '').strip()[:20000], notice
+    title, body = f.get('title', '').strip()[:100], f.get('body', '').strip()[:20000]
+    bad = banned_in(title, body)
+    err = f'금칙어가 들어 있어 등록할 수 없습니다: {bad}' if bad else None if title else '제목을 입력하세요.'
+    return title, body, notice, err
 
 
 @app.route('/write', methods=['GET', 'POST'])
@@ -380,13 +397,13 @@ def write():
         bid = request.form.get('board_id', type=int)
         if bid not in [b['id'] for b in boards]:
             abort(403)
-        title, body, notice = post_fields()
-        if title:
+        title, body, notice, err = post_fields()
+        if not err:
             pid = run('INSERT INTO post(board_id,user_id,title,body,notice) VALUES(?,?,?,?,?)',
                       bid, g.user['id'], title, body, notice)
             add_images(pid)
             return redirect(url_for('post', pid=pid))
-        flash('제목을 입력하세요.')
+        flash(err)
     sel = request.values.get('board_id', type=int) or request.args.get('board', type=int)
     return render_template('form.html', boards=boards, sel=sel, p=request.form, imgs=[])
 
@@ -403,8 +420,8 @@ def own_post(pid):
 def edit(pid):
     p = own_post(pid)
     if request.method == 'POST':
-        title, body, notice = post_fields()
-        if title:
+        title, body, notice, err = post_fields()
+        if not err:
             run('UPDATE post SET title=?, body=?, notice=? WHERE id=?', title, body, notice, pid)
             for iid in request.form.getlist('del_img', type=int):
                 img = q1('SELECT * FROM post_image WHERE id=? AND post_id=?', iid, pid)
@@ -413,7 +430,8 @@ def edit(pid):
                     run('DELETE FROM post_image WHERE id=?', iid)
             add_images(pid)
             return redirect(url_for('post', pid=pid))
-        flash('제목을 입력하세요.')
+        flash(err)
+        p = {**p, 'title': title, 'body': body}   # 쓰던 내용은 그대로 다시 보여 준다
     return render_template('form.html', boards=None, p=p,
                            imgs=q('SELECT * FROM post_image WHERE post_id=? ORDER BY id', pid))
 
@@ -435,7 +453,10 @@ def delete(pid):
 def comment(pid):
     q1('SELECT 1 FROM post WHERE id=?', pid) or abort(404)
     body = request.form.get('body', '').strip()[:1000]
-    if body:
+    bad = banned_in(body)
+    if bad:
+        flash(f'금칙어가 들어 있어 등록할 수 없습니다: {bad}')
+    elif body:
         run('INSERT INTO comment(post_id,user_id,body) VALUES(?,?,?)', pid, g.user['id'], body)
     return redirect(url_for('post', pid=pid) + '#comments')
 
@@ -651,7 +672,7 @@ def admin_banners():
 def admin_settings():
     if request.method == 'POST':
         for k in DEFAULTS:
-            v = request.form.get(k, '').strip()[:500]
+            v = request.form.get(k, '').strip()[:3000 if k == 'banned' else 500]
             if k == 'color' and not re.fullmatch(r'#[0-9a-fA-F]{6}', v):
                 v = DEFAULTS['color']
             run('INSERT INTO setting(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v', k, v)
