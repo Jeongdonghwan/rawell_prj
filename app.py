@@ -194,9 +194,15 @@ def manifest():
     s = settings()
     icons = [{'src': url_for('static', filename=f'img/icon-{n}.png'), 'sizes': f'{n}x{n}', 'type': 'image/png'} for n in (192, 512)]
     r = jsonify(name=s['site_name'], short_name=s['site_name'][:12], start_url='/', display='standalone',
-                background_color='#ffffff', theme_color=s['color'], icons=icons)
+                scope='/', id='/', background_color='#ffffff', theme_color=s['color'], icons=icons)
     r.mimetype = 'application/manifest+json'
     return r
+
+
+@app.route('/sw.js')
+def sw():
+    # 일부 브라우저(삼성 인터넷 등)는 서비스 워커가 있어야 "홈 화면에 추가" 설치 창을 띄운다. 캐시는 하지 않는다.
+    return app.response_class("self.addEventListener('fetch', () => {});", mimetype='application/javascript')
 
 
 @app.context_processor

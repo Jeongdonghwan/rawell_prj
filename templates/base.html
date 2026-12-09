@@ -182,20 +182,28 @@
 <dialog id="a2hs-how" class="how">
   <h2>홈 화면에 바로가기 추가</h2>
   <dl>
-    <dt>아이폰 (사파리)</dt><dd>아래쪽 공유 버튼 → "홈 화면에 추가"</dd>
-    <dt>갤럭시 (삼성 인터넷)</dt><dd>아래쪽 메뉴(≡) → "현재 페이지 추가" → "홈 화면"</dd>
-    <dt>크롬</dt><dd>오른쪽 위 메뉴(⋮) → "홈 화면에 추가"</dd>
-    <dt>PC</dt><dd>주소창 오른쪽 설치 아이콘, 또는 Ctrl+D로 즐겨찾기 추가</dd>
+    <div data-os="ios"><dt>아이폰 (사파리)</dt><dd>아래쪽 공유 버튼 → "홈 화면에 추가"</dd></div>
+    <div data-os="and"><dt>갤럭시 (삼성 인터넷)</dt><dd>아래쪽 메뉴(≡) → "현재 페이지 추가" → "홈 화면"</dd></div>
+    <div data-os="and"><dt>크롬</dt><dd>오른쪽 위 메뉴(⋮) → "홈 화면에 추가"</dd></div>
+    <div data-os="pc"><dt>PC</dt><dd>주소창 오른쪽 설치 아이콘, 또는 Ctrl+D로 즐겨찾기 추가</dd></div>
   </dl>
   <form method="dialog"><button class="btn fill">확인</button></form>
 </dialog>
 <script>
 // 홈 화면 바로가기: 브라우저가 설치 창을 지원하면 바로 띄우고, 아니면 방법을 안내한다
 let a2hsPrompt;
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); a2hsPrompt = e; });
+addEventListener('appinstalled', () => { document.getElementById('a2hs').hidden = true; });
 const a2hs = document.getElementById('a2hs');
 if (matchMedia('(display-mode: standalone)').matches) a2hs.hidden = true;
-a2hs.onclick = () => a2hsPrompt ? a2hsPrompt.prompt() : document.getElementById('a2hs-how').showModal();
+a2hs.onclick = () => {
+  if (a2hsPrompt) return a2hsPrompt.prompt();      // 안드로이드·PC 크롬 계열: 설치 창이 바로 뜬다
+  // 아이폰은 사이트가 직접 추가할 방법이 없어 안내만 가능. 기기에 맞는 줄만 보여 준다.
+  const os = /iPhone|iPad|iPod/.test(navigator.userAgent) ? 'ios' : /Android/.test(navigator.userAgent) ? 'and' : 'pc';
+  document.querySelectorAll('#a2hs-how [data-os]').forEach(el => el.hidden = el.dataset.os !== os);
+  document.getElementById('a2hs-how').showModal();
+};
 </script>
 </body>
 </html>

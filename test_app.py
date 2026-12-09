@@ -202,6 +202,7 @@ def main():
     assert num and f'href="tel:{num}"' in home and f'href="sms:{num}"' in home and 'id="a2hs"' in home
     assert m.tel('010-7389.7271 ') == '01073897271'
     assert 'property="og:image" content="https://ex.kr/static/img/og.jpg"' in adm.get('/', base_url='http://ex.kr', headers={'X-Forwarded-Proto': 'https'}).get_data(as_text=True)
+    assert adm.get('/sw.js').mimetype == 'application/javascript'
     mf = adm.get('/manifest.webmanifest')
     assert mf.status_code == 200 and mf.get_json()['icons'][0]['sizes'] == '192x192'
     with m.app.app_context():
