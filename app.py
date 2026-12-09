@@ -218,7 +218,8 @@ def ctx():
     groups = [(gr, q('SELECT * FROM board WHERE group_id=? AND hidden=0 ORDER BY ord, id', gr['id']))
               for gr in q('SELECT * FROM board_group ORDER BY ord, id')]
     top = [b for gr, bs in groups if gr['name'] == '-' for b in bs]   # 제목 없이 인기글 아래에 붙는 게시판
-    groups = [x for x in groups if x[0]['name'] != '-']
+    # 인기글 게시판은 메뉴의 "인기글"로 들어가므로 아래 그룹 목록에서는 뺀다
+    groups = [(gr, [b for b in bs if not b['hot']]) for gr, bs in groups if gr['name'] != '-']
     ban = {}
     recent_comments = q('SELECT c.post_id, p.title FROM comment c JOIN post p ON p.id=c.post_id '
                         'JOIN board b ON b.id=p.board_id WHERE b.hidden=0 ORDER BY c.id DESC LIMIT 5')
@@ -328,8 +329,10 @@ def all_posts():
 @app.route('/popular')
 def popular():
     # 인기글 게시판(출근부 등)이 정해져 있으면 그 게시판 글을, 없으면 전체 조회순
-    if q1('SELECT 1 FROM board WHERE hot=1 AND hidden=0'):
-        return listing('인기글', 'p.board_id IN (SELECT id FROM board WHERE hot=1)', order='p.id DESC', show_board=True)
+    hot = q('SELECT * FROM board WHERE hot=1 AND hidden=0')
+    if hot:   # 게시판이 하나면 그 게시판 화면처럼 글쓰기 버튼도 나온다(운영자만 작성 설정을 따름)
+        return listing('인기글', 'p.board_id IN (SELECT id FROM board WHERE hot=1)',
+                       board=hot[0] if len(hot) == 1 else None, show_board=len(hot) > 1)
     return listing('인기글', order='p.views DESC, p.id DESC', show_board=True)
 
 

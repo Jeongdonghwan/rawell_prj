@@ -209,7 +209,7 @@ def main():
         m.run("INSERT INTO post(board_id,user_id,title) VALUES(2,1,'OLDPIN')")
         m.run("INSERT INTO post(board_id,user_id,title) VALUES(2,1,'NEWPIN')")
         m.run("INSERT INTO post(board_id,user_id,title,views) VALUES(1,1,'MANYVIEWS',999)")
-        m.run('UPDATE board SET hot=1 WHERE id=2')
+        m.run('UPDATE board SET hot=(id=2)')
     pop = adm.get('/popular').get_data(as_text=True)
     assert pop.index('NEWPIN') < pop.index('OLDPIN') and 'MANYVIEWS' not in pop, '인기글 = 인기글 게시판 글'
     with m.app.app_context():   # 공지는 전체글보기에서도 맨 위, '-' 그룹 게시판은 인기글 바로 아래
@@ -218,6 +218,9 @@ def main():
         tb = m.q1("SELECT b.name FROM board b JOIN board_group g ON g.id=b.group_id WHERE g.name='-'")['name']
     allp = adm.get('/all').get_data(as_text=True)
     assert allp.index('TOPNOTICE') < allp.index('LATEST')
+    hotname = row('SELECT name FROM board WHERE id=2')['name']
+    assert f'>{hotname}</a>' not in allp[allp.index('class="menu"'):allp.index('</nav>', allp.index('class="menu"'))], '인기글 게시판이 메뉴에 또 나옴'
+    assert '/write?board=2' in adm.get('/popular').get_data(as_text=True)
     menu = allp[allp.index('class="menu"'):]
     assert menu.index('인기글') < menu.index(tb) < menu.index('전체공지')
     print('OK')
