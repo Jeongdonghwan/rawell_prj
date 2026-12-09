@@ -15,7 +15,7 @@
     {% if boards is not none %}
     <select name="board_id" required aria-label="게시판">
       {% if not sel %}<option value="" selected disabled>게시판을 선택하세요</option>{% endif %}
-      {% for b in boards %}<option value="{{ b.id }}"{% if b.id == sel %} selected{% endif %}>{{ b.gname }} &gt; {{ b.name }}</option>{% endfor %}
+      {% for b in boards %}<option value="{{ b.id }}"{% if b.id == sel %} selected{% endif %}>{% if b.gname != '-' %}{{ b.gname }} &gt; {% endif %}{{ b.name }}</option>{% endfor %}
     </select>
     {% endif %}
     <input class="ed-t" name="title" required maxlength="100" value="{{ p.title or '' }}" placeholder="제목을 입력하세요" aria-label="제목">

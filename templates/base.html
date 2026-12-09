@@ -125,7 +125,8 @@
     <nav class="menu">
       <ul>
         <li><a href="{{ url_for('all_posts') }}">전체글보기</a></li>
-        <li><a href="{{ url_for('popular') }}">인기글</a></li>
+        <li><a href="{{ url_for('popular') }}"{% if request.endpoint == 'popular' %} class="on"{% endif %}>인기글</a></li>
+        {% for b in top if b.kind != 'label' %}<li><a href="{{ url_for('board', bid=b.id) }}"{% if request.endpoint == 'board' and request.view_args.bid == b.id %} class="on" aria-current="page"{% endif %}>{{ b.name }}</a></li>{% endfor %}
         <li><a href="{{ url_for('notices') }}">전체공지</a></li>
       </ul>
       {% for gr, boards in groups if boards %}

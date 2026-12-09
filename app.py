@@ -102,12 +102,17 @@ def init_db():
     fresh = not con.execute('SELECT 1 FROM board_group').fetchone()
     if fresh:
         seed(con)
-    # 인기글 고정(hot): 이 게시판의 최신 글 1개가 인기글 맨 위에 나온다. 예전 DB에는 칸을 추가한다.
+    # 인기글 게시판(hot): 켜진 게시판의 글이 "인기글"에 나온다. 예전 DB에는 칸을 추가한다.
     if 'hot' not in [r[1] for r in con.execute('PRAGMA table_info(board)')]:
         con.execute('ALTER TABLE board ADD COLUMN hot INTEGER NOT NULL DEFAULT 0')
         fresh = True
     if fresh:
         con.execute("UPDATE board SET hot=1 WHERE name='더로웰 출근부'")
+    # 이름이 '-' 인 그룹의 게시판은 제목 없이 "인기글" 바로 아래에 나온다. 한 번만: 후기 게시판을 그리로 옮긴다.
+    if not con.execute("SELECT 1 FROM setting WHERE k='mig_top'").fetchone():
+        gid = con.execute("INSERT INTO board_group(name, ord) VALUES('-', -1)").lastrowid
+        con.execute("UPDATE board SET group_id=?, ord=0 WHERE name='더로웰 후기'", (gid,))
+        con.execute("INSERT INTO setting(k,v) VALUES('mig_top','1')")
     con.commit()
     con.close()
 
@@ -212,6 +217,8 @@ def ctx():
     site = settings()
     groups = [(gr, q('SELECT * FROM board WHERE group_id=? AND hidden=0 ORDER BY ord, id', gr['id']))
               for gr in q('SELECT * FROM board_group ORDER BY ord, id')]
+    top = [b for gr, bs in groups if gr['name'] == '-' for b in bs]   # 제목 없이 인기글 아래에 붙는 게시판
+    groups = [x for x in groups if x[0]['name'] != '-']
     ban = {}
     recent_comments = q('SELECT c.post_id, p.title FROM comment c JOIN post p ON p.id=c.post_id '
                         'JOIN board b ON b.id=p.board_id WHERE b.hidden=0 ORDER BY c.id DESC LIMIT 5')
@@ -220,7 +227,7 @@ def ctx():
     my = g.user and q1('SELECT (SELECT COUNT(*) FROM post WHERE user_id=?) pc, '
                        '(SELECT COUNT(*) FROM comment WHERE user_id=?) cc', g.user['id'], g.user['id'])
     return dict(
-        site=site, groups=groups, ban=ban, me=g.user, my=my, recent_comments=recent_comments,
+        site=site, groups=groups, top=top, ban=ban, me=g.user, my=my, recent_comments=recent_comments,
         csrf=Markup('<input type="hidden" name="csrf" value="%s">' % session.get('csrf', '')),
     )
 
@@ -286,12 +293,12 @@ POST_SQL = """SELECT p.*, u.nick, b.name bname, b.admin_only,
   FROM post p JOIN user u ON u.id=p.user_id JOIN board b ON b.id=p.board_id """
 
 
-def posts(where='1', args=(), order='p.id DESC', limit=PER, offset=0):
+def posts(where='1', args=(), order='p.notice DESC, p.id DESC', limit=PER, offset=0):  # 공지는 항상 맨 위
     # where/order 는 코드 안의 고정 문자열만 넘긴다 (사용자 입력은 args 로).
     return q(POST_SQL + f'WHERE b.hidden=0 AND ({where}) ORDER BY {order} LIMIT ? OFFSET ?', *args, limit, offset)
 
 
-def listing(title, where='1', args=(), order='p.id DESC', **extra):
+def listing(title, where='1', args=(), order='p.notice DESC, p.id DESC', **extra):
     page = max(1, request.args.get('page', 1, type=int))
     rows = posts(where, args, order, PER + 1, (page - 1) * PER)
     return render_template('list.html', title=title, rows=rows[:PER], more=len(rows) > PER, page=page, **extra)
@@ -320,10 +327,10 @@ def all_posts():
 
 @app.route('/popular')
 def popular():
-    # 인기글 고정 게시판(출근부 등)의 최신 글을 맨 위에, 나머지는 조회순
-    pin = ('(p.id IN (SELECT MAX(id) FROM post WHERE board_id IN (SELECT id FROM board WHERE hot=1 AND hidden=0) '
-           'GROUP BY board_id)) DESC, ')
-    return listing('인기글', order=pin + 'p.views DESC, p.id DESC', show_board=True)
+    # 인기글 게시판(출근부 등)이 정해져 있으면 그 게시판 글을, 없으면 전체 조회순
+    if q1('SELECT 1 FROM board WHERE hot=1 AND hidden=0'):
+        return listing('인기글', 'p.board_id IN (SELECT id FROM board WHERE hot=1)', order='p.id DESC', show_board=True)
+    return listing('인기글', order='p.views DESC, p.id DESC', show_board=True)
 
 
 @app.route('/notices')
