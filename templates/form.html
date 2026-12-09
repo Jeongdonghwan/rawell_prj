@@ -32,7 +32,8 @@
       <label class="ed-file">사진 첨부
         <input type="file" name="images" multiple accept="image/jpeg,image/png,image/gif,image/webp">
       </label>
-      <span class="m">JPG · PNG · GIF · WEBP, 여러 장 가능(최대 20장), 합계 30MB 이하</span>
+      <button type="button" class="ed-file" id="tbl" data-tpl="{{ table_tpl() }}">표 넣기</button>
+      <span class="m">사진은 최대 20장, 합계 30MB · 표는 "| 칸 | 칸 |" 한 줄이 표의 한 줄, 첫 줄이 머리글</span>
       {% if me.is_admin %}
       <label class="chk"><input type="checkbox" name="notice" value="1"{% if p.notice %} checked{% endif %}> 공지로 등록 (모든 게시판 상단 고정)</label>
       {% endif %}
@@ -64,5 +65,12 @@ inp.onchange = () => {
   draw();
 };
 inp.addEventListener('cancel', draw);
+// 표 넣기: 커서 자리에 출근부 양식을 넣는다. 시간·O/X·요일만 고쳐 쓰면 된다.
+document.getElementById('tbl').onclick = e => {
+  const ta = document.querySelector('.ed textarea'), at = ta.selectionStart;
+  const pre = ta.value.slice(0, at), nl = pre && !pre.endsWith('\n') ? '\n' : '';
+  ta.setRangeText(nl + e.currentTarget.dataset.tpl, at, ta.selectionEnd, 'end');
+  ta.focus();
+};
 </script>
 {% endblock %}

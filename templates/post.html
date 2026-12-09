@@ -8,7 +8,7 @@
   <p class="m">{{ p.nick }} · {{ p.created[:16] }} · 조회 {{ p.views + 1 }}</p>
   <div class="body">
     {% for i in imgs %}<img src="{{ up(i.file) }}" alt="">{% endfor %}
-    <p>{{ p.body }}</p>
+    <div class="txt">{{ p.body|body }}</div>
   </div>
   <div class="acts">
     <a class="btn sm" href="{{ url_for('board', bid=p.board_id) }}">목록</a>

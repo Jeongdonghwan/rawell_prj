@@ -204,6 +204,37 @@ def manifest():
     return r
 
 
+@app.template_filter('body')
+def body_html(text):
+    """글 본문: 전부 이스케이프하고, "| 칸 | 칸 |" 으로 시작하는 줄이 이어지면 표로 바꾼다(첫 줄은 머리글)."""
+    out, rows = [], []
+
+    def flush():
+        if rows:
+            cells = lambda r, tag: Markup('').join(Markup('<%s>%%s</%s>' % (tag, tag)) % c for c in r)
+            out.append(Markup('<div class="scroll"><table class="btable"><thead><tr>%s</tr></thead><tbody>%s</tbody></table></div>') % (
+                cells(rows[0], 'th'), Markup('').join(Markup('<tr>%s</tr>') % cells(r, 'td') for r in rows[1:])))
+            rows.clear()
+    for line in (text or '').splitlines():
+        s = line.strip()
+        if s.startswith('|') and s.count('|') >= 2:
+            rows.append([c.strip() for c in s.strip('|').split('|')])
+        else:
+            flush()
+            out.append(Markup('%s' + '\n') % line)
+    flush()
+    return Markup('').join(out)
+
+
+@app.template_global()
+def table_tpl():
+    """글쓰기 "표 넣기" 버튼이 넣는 출근부 양식. 테라피스트 그룹의 게시판 이름으로 줄을 채운다."""
+    names = [r['name'].replace('[', '▶').replace(']', '') for r in q(
+        "SELECT b.name FROM board b JOIN board_group g ON g.id=b.group_id "
+        "WHERE g.name LIKE '%테라피스트%' AND b.hidden=0 ORDER BY b.ord, b.id")] or ['이름', '이름', '이름']
+    return '\n'.join(['| 테라피스트 | 근무시간 | 출근여부 | 근무요일 |'] + [f'| {n} | 00:00-00:00 | O |  |' for n in names]) + '\n'
+
+
 @app.route('/sw.js')
 def sw():
     # 일부 브라우저(삼성 인터넷 등)는 서비스 워커가 있어야 "홈 화면에 추가" 설치 창을 띄운다. 캐시는 하지 않는다.
@@ -227,7 +258,9 @@ def ctx():
         ban.setdefault(b['pos'], []).append(b)
     my = g.user and q1('SELECT (SELECT COUNT(*) FROM post WHERE user_id=?) pc, '
                        '(SELECT COUNT(*) FROM comment WHERE user_id=?) cc', g.user['id'], g.user['id'])
+    hot = q1('SELECT name FROM board WHERE hot=1 AND hidden=0')
     return dict(
+        hot_label=hot['name'].split()[-1] if hot else '인기글',
         site=site, groups=groups, top=top, ban=ban, me=g.user, my=my, recent_comments=recent_comments,
         csrf=Markup('<input type="hidden" name="csrf" value="%s">' % session.get('csrf', '')),
     )
@@ -331,7 +364,7 @@ def popular():
     # 인기글 게시판(출근부 등)이 정해져 있으면 그 게시판 글을, 없으면 전체 조회순
     hot = q('SELECT * FROM board WHERE hot=1 AND hidden=0')
     if hot:   # 게시판이 하나면 그 게시판 화면처럼 글쓰기 버튼도 나온다(운영자만 작성 설정을 따름)
-        return listing('인기글', 'p.board_id IN (SELECT id FROM board WHERE hot=1)',
+        return listing(hot[0]['name'].split()[-1], 'p.board_id IN (SELECT id FROM board WHERE hot=1)',
                        board=hot[0] if len(hot) == 1 else None, show_board=len(hot) > 1)
     return listing('인기글', order='p.views DESC, p.id DESC', show_board=True)
 

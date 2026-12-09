@@ -44,7 +44,7 @@
       {% if ban.title %}<img src="{{ up(ban.title[0].image) }}" alt="{{ site.site_name }}">
       {% else %}
       <span class="tb">
-        <span class="tb-txt"><small>AESTHETIC · SPA</small><strong>{{ site.site_name }}</strong>{% if site.tagline %}<em>{{ site.tagline }}</em>{% endif %}</span>
+        <span class="tb-txt"><img class="tb-logo" src="{{ url_for('static', filename='img/logo.png') }}" alt="THE LOWELL AESTHETIC"><strong>{{ site.site_name }}</strong>{% if site.tagline %}<em>{{ site.tagline }}</em>{% endif %}</span>
         <img src="{{ url_for('static', filename='img/title.jpg') }}" alt="">
       </span>
       {% endif %}
@@ -69,7 +69,8 @@
   </a>
   <nav class="mtabs">
     <a href="{{ url_for('index') }}"{% if request.endpoint == 'index' %} class="on"{% endif %}>홈</a>
-    <a href="{{ url_for('popular') }}"{% if request.endpoint == 'popular' %} class="on"{% endif %}>인기</a>
+    <a href="{{ url_for('popular') }}"{% if request.endpoint == 'popular' %} class="on"{% endif %}>{{ hot_label }}</a>
+    {% for b in top if b.kind != 'label' %}<a href="{{ url_for('board', bid=b.id) }}"{% if request.endpoint == 'board' and request.view_args.bid == b.id %} class="on"{% endif %}>{{ b.name.split()[-1] }}</a>{% endfor %}
     <a href="{{ url_for('notices') }}"{% if request.endpoint == 'notices' %} class="on"{% endif %}>전체공지</a>
   </nav>
 </header>

@@ -218,6 +218,13 @@ def main():
         tb = m.q1("SELECT b.name FROM board b JOIN board_group g ON g.id=b.group_id WHERE g.name='-'")['name']
     allp = adm.get('/all').get_data(as_text=True)
     assert allp.index('TOPNOTICE') < allp.index('LATEST')
+    # 본문 표: | 로 시작하는 줄 → 표, 내용은 이스케이프
+    with m.app.app_context():
+        tp = m.run("INSERT INTO post(board_id,user_id,title,body) VALUES(2,1,'표글',?)",
+                   '위\n| 이름 | 시간 |\n| 초희 | <b>10:00</b> |\n아래 | 그냥 글')
+        assert '초희▶야간반' in m.table_tpl() and m.table_tpl().startswith('| 테라피스트 |')
+    h = adm.get(f'/p/{tp}').get_data(as_text=True)
+    assert '<th>이름</th><th>시간</th>' in h and '<td>초희</td><td>&lt;b&gt;10:00&lt;/b&gt;</td>' in h and '아래 | 그냥 글' in h
     hotname = row('SELECT name FROM board WHERE id=2')['name']
     assert f'>{hotname}</a>' not in allp[allp.index('class="menu"'):allp.index('</nav>', allp.index('class="menu"'))], '인기글 게시판이 메뉴에 또 나옴'
     assert '/write?board=2' in adm.get('/popular').get_data(as_text=True)

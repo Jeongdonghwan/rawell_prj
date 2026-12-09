@@ -46,7 +46,7 @@ button.link:hover, .m a:hover { color: var(--ink); text-decoration: underline; }
 .head .title { display: block; padding: 22px 0 4px; text-align: center; }
 .tb { display: grid; grid-template-columns: 1fr 1fr; height: 250px; border: 1px solid var(--line); text-align: left; }
 .tb-txt { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; padding: 0 44px; min-width: 0; }
-.tb-txt small { font-size: 11.5px; letter-spacing: .2em; color: var(--brand); font-weight: 600; margin-bottom: 14px; }
+.tb .tb-logo { width: auto; height: 52px; margin-bottom: 18px; object-fit: contain; }
 .tb-txt strong { font: 600 30px/1.3 var(--serif); letter-spacing: -.02em; }
 .tb-txt em { font-style: normal; font-size: 15px; color: var(--muted); margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--ink); }
 .tb img { width: 100%; height: 248px; object-fit: cover; object-position: 50% 62%; }
@@ -161,7 +161,7 @@ main { min-width: 0; }
 .post h1 { font: 600 27px/1.35 var(--serif); letter-spacing: -.02em; margin: 8px 0 10px; }
 .post .body { border-top: 2px solid var(--ink); margin-top: 16px; padding: 28px 0; }
 .post .body img { display: block; margin: 0 auto 16px; }
-.post .body p { max-width: 760px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 16px; line-height: 1.85; }
+.post .body .txt { max-width: 760px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 16px; line-height: 1.85; }
 .acts { display: flex; gap: 6px; padding: 14px 0 34px; border-top: 1px solid var(--line); }
 .comments h2 { font: 600 17px var(--serif); border-bottom: 2px solid var(--ink); padding-bottom: 10px; }
 .comments li { padding: 14px 4px; border-bottom: 1px solid var(--hair); }
@@ -170,6 +170,13 @@ main { min-width: 0; }
 .cform { display: flex; gap: 8px; align-items: stretch; margin-top: 16px; }
 .cform textarea { flex: 1; }
 .cform .btn { padding: 0 22px; }
+
+/* 본문 표 (출근부 등) */
+.btable { width: 100%; border-collapse: collapse; white-space: nowrap; margin: 6px 0 14px; font-size: 14.5px; line-height: 1.5; text-align: center; }
+.btable th, .btable td { border: 1px solid var(--line); padding: 9px 12px; }
+.btable th { background: var(--gray); font-weight: 700; font-size: 13px; }
+.btable td:first-child { background: #fafafb; color: var(--brand); font-weight: 700; }
+.btable td:last-child { color: var(--brand); font-weight: 600; }
 
 /* 폼 */
 .form { display: grid; gap: 18px; padding-top: 20px; max-width: 760px; }
