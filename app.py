@@ -14,6 +14,7 @@ from functools import wraps
 
 from flask import Flask, abort, flash, g, redirect, render_template, request, session, url_for, jsonify
 from markupsafe import Markup
+from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
 
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -122,6 +123,7 @@ def secret_key():
 
 init_db()
 app = Flask(__name__)
+app.wsgi_app = ProxyFix(app.wsgi_app, x_proto=1)  # nginx 뒤에서 https 주소를 제대로 만들기 위해(og:image 등)
 app.config.update(
     SECRET_KEY=secret_key(),
     MAX_CONTENT_LENGTH=30 * 1024 * 1024,
