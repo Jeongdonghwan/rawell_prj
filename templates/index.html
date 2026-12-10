@@ -4,14 +4,7 @@
 <div class="pc">
   <section class="gate">
     {% if not ban.cover %}
-    <div class="cv">
-      <img src="{{ url_for('static', filename='img/cover.jpg') }}" alt="">
-      <div class="cv-txt">
-        <small>{{ site.site_name }}</small>
-        <p class="cv-h">{{ site.cover_line1 }}{% if site.cover_line1 and site.cover_line2 %}<br>{% endif %}{{ site.cover_line2 }}</p>
-        {% if site.cover_phone %}<p class="tel"><i>{{ site.cover_label }}</i>{{ site.cover_phone }}</p>{% endif %}
-      </div>
-    </div>
+    <img class="cv-gif" src="{{ url_for('static', filename='img/cover.gif') }}" alt="{{ site.site_name }} — 카페 가입 후 첫 방문 시 2만원 할인, 예약문의 {{ site.cover_phone }}">
     {% endif %}
     {% for b in ban.cover %}
       {% if b.link %}<a href="{{ b.link }}"><img src="{{ up(b.image) }}" alt=""></a>{% else %}<img src="{{ up(b.image) }}" alt="">{% endif %}

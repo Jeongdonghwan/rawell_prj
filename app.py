@@ -31,9 +31,6 @@ DEFAULTS = {
     'best_title': '이달의 추천 베스트 샵!',
     'color': '#c2456a',
     # 대문 이미지를 올리지 않았을 때 나오는 기본 대문의 문구
-    'cover_line1': '카페 가입 후 운영자 승인이 완료되면',
-    'cover_line2': '모든 글과 후기를 보실 수 있습니다',
-    'cover_label': '예약문의',
     'cover_phone': '010-7389-7271',
     'banned': '',
 }

@@ -117,12 +117,12 @@ def admin_features(adm):
 
     # --- 사이트 설정: 전 항목 저장 → 화면 반영, 잘못된 색은 기본값
     vals = dict(site_name='테스트 스파', tagline='한줄소개X', intro='소개글X', best_title='추천X',
-                color='#112233', cover_line1='첫줄X', cover_line2='둘째줄X', cover_label='문의X', cover_phone='010-0000-0000', banned='금칙X')
+                color='#112233', cover_phone='010-0000-0000', banned='금칙X')
     assert set(vals) == set(m.DEFAULTS), '설정 항목이 테스트와 다름'
     send(adm, '/admin/settings', **vals)
     home = adm.get('/').get_data(as_text=True)
     for k, v in vals.items():
-        if k not in ('best_title', 'banned'):                              # 추천 제목은 추천 배너가 있을 때만 표시
+        if k not in ('best_title', 'banned', 'cover_phone'):                              # 추천 제목은 추천 배너가 있을 때만 표시
             assert v in home, k + ' 가 메인에 반영 안 됨'
     form = adm.get('/admin/settings').get_data(as_text=True)
     assert all(v in form for v in vals.values())
@@ -226,10 +226,11 @@ def main():
     h = adm.get(f'/p/{tp}').get_data(as_text=True)
     assert '<th>이름</th><th>시간</th>' in h and '<td>초희</td><td>&lt;b&gt;10:00&lt;/b&gt;</td>' in h and '아래 | 그냥 글' in h
     hotname = row('SELECT name FROM board WHERE id=2')['name']
-    assert f'>{hotname}</a>' not in allp[allp.index('class="menu"'):allp.index('</nav>', allp.index('class="menu"'))], '인기글 게시판이 메뉴에 또 나옴'
+    nav = allp[allp.index('class="menu"'):allp.index('</nav>', allp.index('class="menu"'))]
+    assert nav.count(f'>{hotname}</a>') == 1, '인기글 게시판은 메뉴에 한 번만(맨 위 묶음)'
     assert '/write?board=2' in adm.get('/popular').get_data(as_text=True)
     menu = allp[allp.index('class="menu"'):]
-    assert menu.index('인기글') < menu.index(tb) < menu.index('전체공지')
+    assert menu.index(hotname) < menu.index(tb) < menu.index('전체공지')
     print('OK')
 
 

@@ -160,15 +160,7 @@
   <label>한 줄 소개 (타이틀 배너가 없을 때 이름 아래 표시) <input name="tagline" value="{{ site.tagline }}" maxlength="100"></label>
   <label>소개글 (왼쪽 정보 상자) <textarea name="intro" rows="3" maxlength="500">{{ site.intro }}</textarea></label>
   <label>추천 샵 영역 제목 <input name="best_title" value="{{ site.best_title }}" maxlength="60"></label>
-  <fieldset>
-    <legend>기본 대문 문구 (배너·이미지 탭에서 대문 이미지를 올리면 이미지가 대신 나옵니다)</legend>
-    <div class="form">
-      <label>첫째 줄 <input name="cover_line1" value="{{ site.cover_line1 }}" maxlength="60"></label>
-      <label>둘째 줄 (굵게) <input name="cover_line2" value="{{ site.cover_line2 }}" maxlength="60"></label>
-      <label>전화번호 위 작은 글 <input name="cover_label" value="{{ site.cover_label }}" maxlength="20"></label>
-      <label>예약 전화번호 (전화예약·문자예약 버튼에도 쓰임, 비우면 숨김) <input name="cover_phone" value="{{ site.cover_phone }}" maxlength="30"></label>
-    </div>
-  </fieldset>
+  <label>예약 전화번호 (전화예약·문자예약 버튼에 쓰임, 비우면 버튼 숨김) <input name="cover_phone" value="{{ site.cover_phone }}" maxlength="30"></label>
   <label>포인트 색 (글쓰기 버튼·위젯 제목·모바일 띠) <input type="color" name="color" value="{{ site.color }}"></label>
   <label>금칙어 <small>쉼표나 줄바꿈으로 구분 · 제목, 내용, 댓글에 들어 있으면 등록되지 않습니다 · 띄어쓰기와 대소문자는 무시 · 운영자 글은 검사하지 않음</small>
     <textarea name="banned" rows="5" maxlength="3000" placeholder="예) 단어1, 단어2">{{ site.banned }}</textarea>
