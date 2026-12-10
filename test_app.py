@@ -227,6 +227,22 @@ def main():
     assert wf.index('>출근부</option>') < wf.index('>더로웰 후기</option>') < wf.index('&gt; 이용&amp;가격안내</option>')
     assert row("SELECT admin_only FROM board WHERE name='출근부'")['admin_only'] == 1
     assert '>출근부</option>' not in mem.get('/write').get_data(as_text=True)
+    # 통계: 쿠키를 돌려준 브라우저만 실사용자(로봇·1회성 무쿠키 접속 제외), 게시판 조회, 관리자 화면
+    real = lambda: row(f"SELECT COUNT(*) c FROM visit WHERE {m.REAL} AND day={m.TODAY}")['c']
+    r0, a0 = real(), row('SELECT COUNT(*) c FROM visit')['c']
+    m.app.test_client().get('/', headers={'User-Agent': 'Mozilla/5.0 (compatible; Googlebot/2.1)'})
+    assert row('SELECT COUNT(*) c FROM visit')['c'] == a0, '로봇이 기록됨'
+    m.app.test_client().get('/')                                   # 쿠키를 안 돌려주는 1회 접속
+    assert real() == r0 and row('SELECT COUNT(*) c FROM visit')['c'] == a0 + 1
+    v = m.app.test_client()
+    v.get('/'); v.get('/b/2'); v.get('/b/2')                        # 두 번째 요청부터 쿠키가 따라옴
+    assert real() == r0 + 1
+    vid = v.get_cookie('vid').value
+    assert row('SELECT hits FROM visit WHERE vid=?', vid)['hits'] == 3
+    assert row('SELECT hits FROM board_view WHERE vid=? AND board_id=2', vid)['hits'] == 2
+    st = adm.get('/admin/stats')
+    assert st.status_code == 200 and '게시판별 조회' in st.get_data(as_text=True)
+    assert mem.get('/admin/stats').status_code == 403
     print('OK')
 
 

@@ -68,6 +68,12 @@ CREATE TABLE IF NOT EXISTS banner(
   ord INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS setting(k TEXT PRIMARY KEY, v TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS post_board ON post(board_id, id);
+CREATE TABLE IF NOT EXISTS visit(
+  day TEXT NOT NULL, vid TEXT NOT NULL, uid INTEGER, hits INTEGER NOT NULL DEFAULT 0, seen INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY(day, vid));
+CREATE TABLE IF NOT EXISTS board_view(
+  day TEXT NOT NULL, board_id INTEGER NOT NULL, vid TEXT NOT NULL, hits INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY(day, board_id, vid));
 """
 # (그룹, [(게시판, 형태 list|album|label, 운영자만 작성, 메인 순서 0=안 나옴)])  label = 글이 없는 메뉴 안내 줄
 SEED = [
@@ -186,6 +192,43 @@ def before():
         g.user = q1("SELECT * FROM user WHERE id=? AND status!='blocked'", session['uid'])
         if not g.user:
             session.pop('uid')
+    track()
+
+
+BOT = re.compile(r'bot|crawl|spider|slurp|yeti|daum|scrap|preview|headless|monitor|curl|wget|python|http-client|okhttp|^$', re.I)
+TODAY = "date('now','localtime')"
+REAL = '(seen=1 OR uid IS NOT NULL)'   # 실사용자: 우리가 준 쿠키를 다시 들고 온 브라우저, 또는 로그인 회원
+
+
+def track():
+    """방문 기록(하루·방문자별 1줄). 쿠키를 돌려주지 않는 로봇은 seen=0 으로 남아 통계에서 빠진다."""
+    # ponytail: 요청마다 SQLite 에 1번 쓴다. 하루 수만 건을 넘기면 메모리에 모았다가 한꺼번에 쓰도록 바꾼다.
+    ep = request.endpoint or ''
+    if request.method != 'GET' or not ep or ep.startswith('admin') or ep == 'manifest' \
+            or BOT.search(request.headers.get('User-Agent', '')):
+        return
+    vid = request.cookies.get('vid', '')
+    seen = bool(re.fullmatch(r'[0-9a-f]{16}', vid))
+    if not seen:
+        vid = g.new_vid = secrets.token_hex(8)
+    g.vid = vid
+    run(f'INSERT INTO visit(day,vid,uid,hits,seen) VALUES({TODAY},?,?,?,?) ON CONFLICT(day,vid) DO UPDATE SET '
+        'hits=hits+excluded.hits, seen=MAX(seen,excluded.seen), uid=COALESCE(excluded.uid,uid)',
+        vid, g.user['id'] if g.user else None, int(ep != 'sw'), int(seen))
+
+
+def board_hit(bid):
+    if g.get('vid'):
+        run(f'INSERT INTO board_view(day,board_id,vid,hits) VALUES({TODAY},?,?,1) '
+            'ON CONFLICT(day,board_id,vid) DO UPDATE SET hits=hits+1', bid, g.vid)
+
+
+@app.after_request
+def set_vid(resp):
+    if g.get('new_vid'):
+        resp.set_cookie('vid', g.new_vid, max_age=365 * 86400, httponly=True, samesite='Lax',
+                        secure=app.config['SESSION_COOKIE_SECURE'])
+    return resp
 
 
 def settings():
@@ -379,6 +422,7 @@ def search():
 @app.route('/b/<int:bid>')
 def board(bid):
     b = q1("SELECT * FROM board WHERE id=? AND hidden=0 AND kind!='label'", bid) or abort(404)
+    board_hit(bid)
     where = 'p.board_id=?' if b['kind'] == 'album' else 'p.board_id=? OR p.notice=1'  # 공지는 모든 목록 맨 위
     return listing(b['name'], where, (bid,), 'p.notice DESC, p.id DESC', board=b)
 
@@ -388,6 +432,7 @@ def board(bid):
 def post(pid):
     p = q1(POST_SQL + 'WHERE p.id=? AND (b.hidden=0 OR ?)', pid, g.user['is_admin']) or abort(404)
     run('UPDATE post SET views=views+1 WHERE id=?', pid)
+    board_hit(p['board_id'])
     return render_template(
         'post.html', p=p,
         imgs=q('SELECT * FROM post_image WHERE post_id=? ORDER BY id', pid),
@@ -631,6 +676,35 @@ def admin_user_edit(uid):
         pc=q1('SELECT COUNT(*) n FROM post WHERE user_id=?', uid)['n'],
         cc=q1('SELECT COUNT(*) n FROM comment WHERE user_id=?', uid)['n'],
         rows=posts('p.user_id=?', (uid,), 'p.id DESC', 10))
+
+
+@app.route('/admin/stats')
+@admin
+def admin_stats():
+    run(f"DELETE FROM visit WHERE day<date('now','localtime','-90 day')")
+    run(f"DELETE FROM board_view WHERE day<date('now','localtime','-90 day')")
+
+    def uniq(n):   # 최근 n일 동안의 실사용자 수(같은 사람은 1명)
+        return q1(f"SELECT COUNT(DISTINCT vid) c FROM visit WHERE {REAL} AND day>date('now','localtime',?)", f'-{n} day')['c']
+    days = q(f"""SELECT day, COUNT(*) v, COUNT(uid) m, SUM(hits) pv,
+                 (SELECT COUNT(*) FROM user WHERE substr(created,1,10)=visit.day) su,
+                 (SELECT COUNT(*) FROM post WHERE substr(created,1,10)=visit.day) po,
+                 (SELECT COUNT(*) FROM comment WHERE substr(created,1,10)=visit.day) co
+                 FROM visit WHERE {REAL} AND day>date('now','localtime','-14 day') GROUP BY day ORDER BY day DESC""")
+    boards = q(f"""SELECT b.name, (SELECT COUNT(*) FROM post WHERE board_id=b.id) posts,
+                   COUNT(DISTINCT CASE WHEN x.day={TODAY} THEN x.vid END) d1,
+                   COUNT(DISTINCT CASE WHEN x.day>date('now','localtime','-7 day') THEN x.vid END) d7,
+                   COUNT(DISTINCT x.vid) d30, COALESCE(SUM(x.hits), 0) pv
+                   FROM board b LEFT JOIN (
+                     SELECT bv.* FROM board_view bv JOIN visit v ON v.day=bv.day AND v.vid=bv.vid
+                     WHERE (v.seen=1 OR v.uid IS NOT NULL) AND bv.day>date('now','localtime','-30 day')) x ON x.board_id=b.id
+                   WHERE b.kind!='label' GROUP BY b.id ORDER BY d30 DESC, pv DESC, b.id""")
+    return render_template(
+        'admin.html', tab='stats', days=days, boards=boards, peak=max([d['v'] for d in days] or [1]),
+        tot=dict(d1=uniq(1), d7=uniq(7), d30=uniq(30),
+                 users=q1("SELECT COUNT(*) c FROM user WHERE status='approved'")['c'],
+                 wait=q1("SELECT COUNT(*) c FROM user WHERE status='pending'")['c'],
+                 posts=q1('SELECT COUNT(*) c FROM post')['c']))
 
 
 @app.route('/admin/posts')

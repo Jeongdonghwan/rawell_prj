@@ -3,12 +3,45 @@
 {% block title %}관리자 - {{ site.site_name }}{% endblock %}
 {% block content %}
 <nav class="atabs">
-  {% for ep, label in [('admin_members', '회원'), ('admin_posts', '글'), ('admin_boards', '게시판'), ('admin_banners', '배너·이미지'), ('admin_settings', '사이트 설정')] %}
+  {% for ep, label in [('admin_stats', '통계'), ('admin_members', '회원'), ('admin_posts', '글'), ('admin_boards', '게시판'), ('admin_banners', '배너·이미지'), ('admin_settings', '사이트 설정')] %}
   <a href="{{ url_for(ep) }}"{% if request.endpoint == ep or (tab == 'user' and ep == 'admin_members') %} class="on"{% endif %}>{{ label }}</a>
   {% endfor %}
 </nav>
 
-{% if tab == 'members' %}
+{% if tab == 'stats' %}
+<p class="m">실사용자 기준입니다. 검색 로봇과 쿠키를 받지 않는 자동 접속은 빼고, 같은 사람이 여러 번 와도 하루 1명으로 셉니다. 관리자 화면 접속은 세지 않습니다. 기록은 90일 동안 보관합니다.</p>
+<dl class="ainfo six">
+  <div><dt>오늘 방문자</dt><dd>{{ tot.d1 }}</dd></div>
+  <div><dt>최근 7일 방문자</dt><dd>{{ tot.d7 }}</dd></div>
+  <div><dt>최근 30일 방문자</dt><dd>{{ tot.d30 }}</dd></div>
+  <div><dt>승인 회원</dt><dd>{{ tot.users }}</dd></div>
+  <div><dt>승인 대기</dt><dd>{{ tot.wait }}</dd></div>
+  <div><dt>전체 글</dt><dd>{{ tot.posts }}</dd></div>
+</dl>
+
+<h3 class="ah">날짜별 (최근 14일)</h3>
+<div class="scroll">
+<table class="atable num">
+  <tr><th>날짜</th><th>방문자</th><th></th><th>로그인 회원</th><th>페이지뷰</th><th>가입</th><th>새 글</th><th>댓글</th></tr>
+  {% for d in days %}
+  <tr><td>{{ d.day }}</td><td>{{ d.v }}</td><td class="bar"><i style="width: {{ (d.v * 100 / peak)|round|int }}%"></i></td><td>{{ d.m }}</td><td>{{ d.pv }}</td><td>{{ d.su }}</td><td>{{ d.po }}</td><td>{{ d.co }}</td></tr>
+  {% else %}
+  <tr><td colspan="8" class="empty">아직 기록이 없습니다. 지금부터 쌓입니다.</td></tr>
+  {% endfor %}
+</table>
+</div>
+
+<h3 class="ah">게시판별 조회 (실사용자)</h3>
+<div class="scroll">
+<table class="atable num">
+  <tr><th>게시판</th><th>오늘 본 사람</th><th>7일</th><th>30일</th><th>30일 조회수</th><th>글 수</th></tr>
+  {% for b in boards %}
+  <tr><td>{{ b.name }}</td><td>{{ b.d1 }}</td><td>{{ b.d7 }}</td><td>{{ b.d30 }}</td><td>{{ b.pv }}</td><td>{{ b.posts }}</td></tr>
+  {% endfor %}
+</table>
+</div>
+
+{% elif tab == 'members' %}
 <div class="scroll">
 <table class="atable">
   <tr><th>아이디</th><th>닉네임</th><th>가입일</th><th>글</th><th>상태</th><th>처리</th></tr>
