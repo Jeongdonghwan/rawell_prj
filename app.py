@@ -99,17 +99,24 @@ def init_db():
     fresh = not con.execute('SELECT 1 FROM board_group').fetchone()
     if fresh:
         seed(con)
-    # 인기글 게시판(hot): 켜진 게시판의 글이 "인기글"에 나온다. 예전 DB에는 칸을 추가한다.
+    # hot 칸은 예전 "인기글" 기능의 흔적(지금은 안 씀). 예전 DB와 맞추려고 칸만 둔다.
     if 'hot' not in [r[1] for r in con.execute('PRAGMA table_info(board)')]:
         con.execute('ALTER TABLE board ADD COLUMN hot INTEGER NOT NULL DEFAULT 0')
         fresh = True
     if fresh:
         con.execute("UPDATE board SET hot=1 WHERE name='더로웰 출근부'")
-    # 이름이 '-' 인 그룹의 게시판은 제목 없이 "인기글" 바로 아래에 나온다. 한 번만: 후기 게시판을 그리로 옮긴다.
+    # 이름이 '-' 인 그룹의 게시판은 제목 없이 메뉴 맨 위에 나온다. 한 번만: 후기 게시판을 그리로 옮긴다.
     if not con.execute("SELECT 1 FROM setting WHERE k='mig_top'").fetchone():
         gid = con.execute("INSERT INTO board_group(name, ord) VALUES('-', -1)").lastrowid
         con.execute("UPDATE board SET group_id=?, ord=0 WHERE name='더로웰 후기'", (gid,))
         con.execute("INSERT INTO setting(k,v) VALUES('mig_top','1')")
+    # 한 번만: 출근부를 이름 "출근부"로 바꿔 맨 위 묶음('-')의 첫 줄로 옮긴다(그 아래가 후기).
+    if not con.execute("SELECT 1 FROM setting WHERE k='mig_top2'").fetchone():
+        top = con.execute("SELECT id FROM board_group WHERE name='-'").fetchone()
+        if top:
+            con.execute("UPDATE board SET ord=1 WHERE group_id=?", top)
+            con.execute("UPDATE board SET name='출근부', group_id=?, ord=0 WHERE name='더로웰 출근부'", top)
+        con.execute("INSERT INTO setting(k,v) VALUES('mig_top2','1')")
     con.commit()
     con.close()
 
@@ -245,9 +252,8 @@ def ctx():
     site = settings()
     groups = [(gr, q('SELECT * FROM board WHERE group_id=? AND hidden=0 ORDER BY ord, id', gr['id']))
               for gr in q('SELECT * FROM board_group ORDER BY ord, id')]
-    top = [b for gr, bs in groups if gr['name'] == '-' for b in bs]   # 제목 없이 인기글 아래에 붙는 게시판
-    # 인기글 게시판은 메뉴의 "인기글"로 들어가므로 아래 그룹 목록에서는 뺀다
-    groups = [(gr, [b for b in bs if not b['hot']]) for gr, bs in groups if gr['name'] != '-']
+    top = [b for gr, bs in groups if gr['name'] == '-' for b in bs]   # 제목 없이 메뉴 맨 위(전체글보기 아래)와 모바일 탭에 나오는 게시판
+    groups = [x for x in groups if x[0]['name'] != '-']
     ban = {}
     recent_comments = q('SELECT c.post_id, p.title FROM comment c JOIN post p ON p.id=c.post_id '
                         'JOIN board b ON b.id=p.board_id WHERE b.hidden=0 ORDER BY c.id DESC LIMIT 5')
@@ -255,9 +261,7 @@ def ctx():
         ban.setdefault(b['pos'], []).append(b)
     my = g.user and q1('SELECT (SELECT COUNT(*) FROM post WHERE user_id=?) pc, '
                        '(SELECT COUNT(*) FROM comment WHERE user_id=?) cc', g.user['id'], g.user['id'])
-    hot = q1('SELECT name FROM board WHERE hot=1 AND hidden=0')
     return dict(
-        hot_label=hot['name'].split()[-1] if hot else '인기글',
         site=site, groups=groups, top=top, ban=ban, me=g.user, my=my, recent_comments=recent_comments,
         csrf=Markup('<input type="hidden" name="csrf" value="%s">' % session.get('csrf', '')),
     )
@@ -354,16 +358,6 @@ def my_posts():
 @app.route('/all')
 def all_posts():
     return listing('전체글보기', show_board=True)
-
-
-@app.route('/popular')
-def popular():
-    # 인기글 게시판(출근부 등)이 정해져 있으면 그 게시판 글을, 없으면 전체 조회순
-    hot = q('SELECT * FROM board WHERE hot=1 AND hidden=0')
-    if hot:   # 게시판이 하나면 그 게시판 화면처럼 글쓰기 버튼도 나온다(운영자만 작성 설정을 따름)
-        return listing(hot[0]['name'].split()[-1], 'p.board_id IN (SELECT id FROM board WHERE hot=1)',
-                       board=hot[0] if len(hot) == 1 else None, show_board=len(hot) > 1)
-    return listing('인기글', order='p.views DESC, p.id DESC', show_board=True)
 
 
 @app.route('/notices')
@@ -663,8 +657,7 @@ def admin_boards():
         gid = f.get('group_id', type=int)
         kind = f.get('kind') if f.get('kind') in ('list', 'album', 'label') else 'list'
         ms = f.get('main_slot', '')  # 메인 순서: 숫자, 0이면 메인에 안 나옴
-        flags = [1 if f.get(k) else 0 for k in ('admin_only', 'hidden')] + [int(ms) if ms.isdigit() else 1 if ms else 0,
-                                                                         1 if f.get('hot') else 0]
+        flags = [1 if f.get(k) else 0 for k in ('admin_only', 'hidden')] + [int(ms) if ms.isdigit() else 1 if ms else 0]
         if act == 'group_add' and name:
             run('INSERT INTO board_group(name, ord) VALUES(?,?)', name, ordv)
         elif act == 'group_save' and name:
@@ -676,10 +669,10 @@ def admin_boards():
                 run('DELETE FROM board_group WHERE id=?', i)
         elif act in ('board_add', 'board_save') and name and q1('SELECT 1 FROM board_group WHERE id=?', gid):
             if act == 'board_add':
-                run('INSERT INTO board(group_id,name,kind,ord,admin_only,hidden,main_slot,hot) VALUES(?,?,?,?,?,?,?,?)',
+                run('INSERT INTO board(group_id,name,kind,ord,admin_only,hidden,main_slot) VALUES(?,?,?,?,?,?,?)',
                     gid, name, kind, ordv, *flags)
             else:
-                run('UPDATE board SET group_id=?,name=?,kind=?,ord=?,admin_only=?,hidden=?,main_slot=?,hot=? WHERE id=?',
+                run('UPDATE board SET group_id=?,name=?,kind=?,ord=?,admin_only=?,hidden=?,main_slot=? WHERE id=?',
                     gid, name, kind, ordv, *flags, i)
         elif act == 'board_del':
             if q1('SELECT 1 FROM post WHERE board_id=?', i):

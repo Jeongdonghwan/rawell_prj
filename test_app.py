@@ -137,7 +137,7 @@ def main():
     adm, mem, anon = m.app.test_client(), m.app.test_client(), m.app.test_client()
 
     # 화면이 깨지지 않는지
-    for url in ('/', '/all', '/popular', '/notices', '/search?q=a', '/b/1', '/login', '/signup'):
+    for url in ('/', '/all', '/notices', '/search?q=a', '/b/1', '/login', '/signup'):
         assert anon.get(url).status_code == 200, url
     # CSRF 토큰 없는 POST 거부
     assert anon.post('/login', data={'username': 'boss', 'pw': 'bosspass1'}).status_code == 400
@@ -205,17 +205,10 @@ def main():
     assert adm.get('/sw.js').mimetype == 'application/javascript'
     mf = adm.get('/manifest.webmanifest')
     assert mf.status_code == 200 and mf.get_json()['icons'][0]['sizes'] == '192x192'
-    with m.app.app_context():
-        m.run("INSERT INTO post(board_id,user_id,title) VALUES(2,1,'OLDPIN')")
-        m.run("INSERT INTO post(board_id,user_id,title) VALUES(2,1,'NEWPIN')")
-        m.run("INSERT INTO post(board_id,user_id,title,views) VALUES(1,1,'MANYVIEWS',999)")
-        m.run('UPDATE board SET hot=(id=2)')
-    pop = adm.get('/popular').get_data(as_text=True)
-    assert pop.index('NEWPIN') < pop.index('OLDPIN') and 'MANYVIEWS' not in pop, '인기글 = 인기글 게시판 글'
     with m.app.app_context():   # 공지는 전체글보기에서도 맨 위, '-' 그룹 게시판은 인기글 바로 아래
         m.run("INSERT INTO post(board_id,user_id,title,notice) VALUES(1,1,'TOPNOTICE',1)")
         m.run("INSERT INTO post(board_id,user_id,title) VALUES(2,1,'LATEST')")
-        tb = m.q1("SELECT b.name FROM board b JOIN board_group g ON g.id=b.group_id WHERE g.name='-'")['name']
+        tops = [r['name'] for r in m.q("SELECT b.name FROM board b JOIN board_group g ON g.id=b.group_id WHERE g.name='-' ORDER BY b.ord")]
     allp = adm.get('/all').get_data(as_text=True)
     assert allp.index('TOPNOTICE') < allp.index('LATEST')
     # 본문 표: | 로 시작하는 줄 → 표, 내용은 이스케이프
@@ -225,12 +218,15 @@ def main():
         assert '초희▶야간반' in m.table_tpl() and m.table_tpl().startswith('| 테라피스트 |')
     h = adm.get(f'/p/{tp}').get_data(as_text=True)
     assert '<th>이름</th><th>시간</th>' in h and '<td>초희</td><td>&lt;b&gt;10:00&lt;/b&gt;</td>' in h and '아래 | 그냥 글' in h
-    hotname = row('SELECT name FROM board WHERE id=2')['name']
+    # 맨 위 묶음: 전체글보기 → 출근부 → 후기 → 전체공지, 출근부는 운영자만 작성, 글쓰기 목록에서도 맨 위
+    assert tops == ['출근부', '더로웰 후기']
     nav = allp[allp.index('class="menu"'):allp.index('</nav>', allp.index('class="menu"'))]
-    assert nav.count(f'>{hotname}</a>') == 1, '인기글 게시판은 메뉴에 한 번만(맨 위 묶음)'
-    assert '/write?board=2' in adm.get('/popular').get_data(as_text=True)
-    menu = allp[allp.index('class="menu"'):]
-    assert menu.index(hotname) < menu.index(tb) < menu.index('전체공지')
+    assert nav.index('전체글보기') < nav.index('>출근부<') < nav.index('>더로웰 후기<') < nav.index('전체공지') and nav.count('출근부') == 1
+    assert '인기글' not in allp and adm.get('/popular').status_code == 404
+    wf = adm.get('/write').get_data(as_text=True)
+    assert wf.index('>출근부</option>') < wf.index('>더로웰 후기</option>') < wf.index('&gt; 이용&amp;가격안내</option>')
+    assert row("SELECT admin_only FROM board WHERE name='출근부'")['admin_only'] == 1
+    assert '>출근부</option>' not in mem.get('/write').get_data(as_text=True)
     print('OK')
 
 

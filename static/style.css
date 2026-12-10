@@ -172,6 +172,7 @@ main { min-width: 0; }
 .btable td:last-child { color: var(--brand); font-weight: 600; }
 
 /* 글쓰기 표 입력 */
+.ed:has(.ed-grid:not([hidden])) > textarea { min-height: 96px; }
 .ed-grid { padding: 16px 20px; border-bottom: 1px solid var(--hair); }
 .ed-grid .btable { margin: 0; }
 .ed-grid .btable td, .ed-grid .btable th { padding: 0; }

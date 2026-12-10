@@ -19,7 +19,7 @@
     </select>
     {% endif %}
     <input class="ed-t" name="title" required maxlength="100" value="{{ p.title or '' }}" placeholder="제목을 입력하세요" aria-label="제목">
-    <textarea name="body" maxlength="20000" placeholder="내용을 입력하세요" aria-label="내용">{{ p.body or '' }}</textarea>
+    <textarea name="body" maxlength="20000" placeholder="내용을 입력하세요 (표를 넣으면 표 위에 나옵니다. 없으면 비워 두세요)" aria-label="내용">{{ p.body or '' }}</textarea>
     {% if imgs %}
     <div class="ed-imgs">
       <p class="m">첨부된 사진 · 지울 사진을 선택하세요</p>

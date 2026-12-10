@@ -69,7 +69,6 @@
   </a>
   <nav class="mtabs">
     <a href="{{ url_for('index') }}"{% if request.endpoint == 'index' %} class="on"{% endif %}>홈</a>
-    <a href="{{ url_for('popular') }}"{% if request.endpoint == 'popular' %} class="on"{% endif %}>{{ hot_label }}</a>
     {% for b in top if b.kind != 'label' %}<a href="{{ url_for('board', bid=b.id) }}"{% if request.endpoint == 'board' and request.view_args.bid == b.id %} class="on"{% endif %}>{{ b.name.split()[-1] }}</a>{% endfor %}
     <a href="{{ url_for('notices') }}"{% if request.endpoint == 'notices' %} class="on"{% endif %}>전체공지</a>
   </nav>
@@ -126,7 +125,6 @@
     <nav class="menu">
       <ul>
         <li><a href="{{ url_for('all_posts') }}">전체글보기</a></li>
-        <li><a href="{{ url_for('popular') }}"{% if request.endpoint == 'popular' %} class="on"{% endif %}>{{ hot_label }}</a></li>
         {% for b in top if b.kind != 'label' %}<li><a href="{{ url_for('board', bid=b.id) }}"{% if request.endpoint == 'board' and request.view_args.bid == b.id %} class="on" aria-current="page"{% endif %}>{{ b.name }}</a></li>{% endfor %}
         <li><a href="{{ url_for('notices') }}">전체공지</a></li>
       </ul>
