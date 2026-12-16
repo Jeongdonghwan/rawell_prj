@@ -7,8 +7,12 @@
   <h1>{% if p.notice %}<b class="tag">공지</b> {% endif %}{{ p.title }}</h1>
   <p class="m">{{ p.nick }} · {{ p.created[:16] }} · 조회 {{ p.views + 1 }}</p>
   <div class="body">
+    {% if p.html %}
+    <div class="txt rich">{{ p.body|safe }}</div>
+    {% else %}
     {% for i in imgs %}<img src="{{ up(i.file) }}" alt="">{% endfor %}
     <div class="txt">{{ p.body|body }}</div>
+    {% endif %}
   </div>
   <div class="acts">
     <a class="btn sm" href="{{ url_for('board', bid=p.board_id) }}">목록</a>

@@ -11,6 +11,8 @@ import sys
 import time
 import uuid
 from functools import wraps
+from html import escape
+from html.parser import HTMLParser
 
 from flask import Flask, abort, flash, g, redirect, render_template, request, session, url_for, jsonify
 from markupsafe import Markup
@@ -123,6 +125,9 @@ def init_db():
             con.execute("UPDATE board SET ord=1 WHERE group_id=?", top)
             con.execute("UPDATE board SET name='출근부', group_id=?, ord=0 WHERE name='더로웰 출근부'", top)
         con.execute("INSERT INTO setting(k,v) VALUES('mig_top2','1')")
+    # html=1 인 글은 편집기로 쓴 글(본문이 걸러 낸 HTML), 0 은 예전 글(글자 그대로 + 사진 따로)
+    if 'html' not in [r[1] for r in con.execute('PRAGMA table_info(post)')]:
+        con.execute('ALTER TABLE post ADD COLUMN html INTEGER NOT NULL DEFAULT 0')
     con.commit()
     con.close()
 
@@ -273,13 +278,84 @@ def body_html(text):
     return Markup('').join(out)
 
 
+# ---------- 편집기 본문 ----------
+TAGS = set('p div br span b strong i em u s h2 h3 ul ol li hr blockquote table thead tbody tfoot tr td th img a'.split())
+VOID = {'br', 'hr', 'img'}
+CSS = {'color', 'background-color', 'text-align', 'font-weight', 'font-style', 'text-decoration', 'font-size'}
+UPIMG = re.compile(r'/static/uploads/([0-9a-f]{32}\.(?:jpg|png|gif|webp))')
+
+
+class Clean(HTMLParser):
+    """허용한 태그·속성만 새로 써서 내보낸다(나머지 태그는 버리고 글자는 이스케이프). 열린 태그는 끝에서 모두 닫는다."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.out, self.open, self.skip = [], [], 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ('script', 'style'):
+            self.skip += 1
+        if self.skip or tag not in TAGS:
+            return
+        a, keep = {k: v or '' for k, v in attrs}, []
+        if tag == 'img':   # 우리 서버에 올린 사진만. 주소는 경로만 남긴다(복사해 온 글의 전체 주소 포함)
+            m = UPIMG.search(a.get('src', '').split('?')[0])
+            if not m or not a['src'].split('?')[0].endswith(m.group(0)):
+                return
+            keep.append(('src', m.group(0)))
+        elif tag == 'a' and re.match(r'https?://', a.get('href', '')):
+            keep += [('href', a['href'][:500]), ('target', '_blank'), ('rel', 'nofollow noopener')]
+        elif tag in ('td', 'th'):
+            keep += [(k, a[k]) for k in ('colspan', 'rowspan') if re.fullmatch(r'[0-9]{1,2}', a.get(k, ''))]
+        css = []
+        for d in a.get('style', '').split(';'):
+            k, _, v = (x.strip().lower() for x in d.partition(':'))
+            if k in CSS and re.fullmatch(r'[0-9]{1,2}(\.[0-9])?(px|pt)' if k == 'font-size' else r'[#a-z0-9 .,%()-]{1,40}', v):
+                css.append(f'{k}:{v}')
+        if css:
+            keep.append(('style', ';'.join(css)))
+        self.out.append('<%s%s>' % (tag, ''.join(' %s="%s"' % (k, escape(v, True)) for k, v in keep)))
+        if tag not in VOID:
+            self.open.append(tag)
+
+    def handle_endtag(self, tag):
+        if tag in ('script', 'style'):
+            self.skip = max(0, self.skip - 1)
+        elif tag in self.open:
+            while self.out.append('</%s>' % self.open[-1]) or self.open.pop() != tag:
+                pass
+
+    def handle_data(self, data):
+        if not self.skip:
+            self.out.append(escape(data, False))
+
+
+def clean(html):
+    c = Clean()
+    c.feed(html or '')
+    c.close()
+    return ''.join(c.out + ['</%s>' % t for t in reversed(c.open)]).strip()
+
+
+def plain(html):
+    return re.sub(r'<[^>]*>', ' ', html)
+
+
+def legacy_html(p, imgs):
+    """예전 글(글자 + 따로 붙인 사진)을 편집기에서 고칠 수 있게 HTML 로 바꾼다. 보이던 순서 그대로: 사진 먼저, 그다음 글."""
+    return clean(''.join('<img src="/static/uploads/%s"><br>' % i['file'] for i in imgs)
+                 + str(body_html(p['body'])).replace('\n', '<br>'))
+
+
 @app.template_global()
 def table_tpl():
-    """글쓰기 "표 넣기" 버튼이 넣는 출근부 양식. 테라피스트 그룹의 게시판 이름으로 줄을 채운다."""
+    """글쓰기 "출근부 양식" 버튼이 넣는 표. 테라피스트 그룹의 게시판 이름으로 줄을 채운다."""
     names = [r['name'].replace('[', '▶').replace(']', '') for r in q(
         "SELECT b.name FROM board b JOIN board_group g ON g.id=b.group_id "
         "WHERE g.name LIKE '%테라피스트%' AND b.hidden=0 ORDER BY b.ord, b.id")] or ['이름', '이름', '이름']
-    return '\n'.join(['| 테라피스트 | 근무시간 | 출근여부 | 근무요일 |'] + [f'| {n} | 00:00-00:00 | O |  |' for n in names]) + '\n'
+    head = '<tr>' + ''.join(f'<th>{h}</th>' for h in ('테라피스트', '근무시간', '출근여부', '근무요일')) + '</tr>'
+    return Markup('<table><tbody>' + head + ''.join(
+        f'<tr><td style="font-weight:bold">{escape(n)}</td><td>00:00-00:00</td><td>O</td><td><br></td></tr>' for n in names) + '</tbody></table><p><br></p>')
 
 
 @app.route('/sw.js')
@@ -359,6 +435,8 @@ def save_image(f):
 
 
 def remove_file(name):
+    if q1('SELECT 1 FROM post_image WHERE file=?', name):   # 다른 글이 같은 사진을 쓰고 있으면(글을 복사해 쓴 경우) 남긴다
+        return
     try:
         os.remove(os.path.join(UPLOAD, name))
     except OSError:
@@ -447,11 +525,27 @@ def writable_boards():
     return q(sql + ' ORDER BY gr.ord, gr.id, b.ord, b.id')
 
 
-def add_images(pid):
-    for f in request.files.getlist('images')[:20]:
-        name = save_image(f)
-        if name:
-            run('INSERT INTO post_image(post_id, file) VALUES(?,?)', pid, name)
+def sync_images(pid, body):
+    """본문에 들어 있는 사진을 post_image 에 맞춘다(목록의 사진 표시·앨범 썸네일용). 본문에서 뺀 사진은 파일도 지운다."""
+    files = [f for f in dict.fromkeys(UPIMG.findall(body)) if os.path.exists(os.path.join(UPLOAD, f))]
+    have = [r['file'] for r in q('SELECT file FROM post_image WHERE post_id=? ORDER BY id', pid)]
+    if have != files:
+        run('DELETE FROM post_image WHERE post_id=?', pid)
+        for f in files:
+            run('INSERT INTO post_image(post_id, file) VALUES(?,?)', pid, f)
+        for f in set(have) - set(files):
+            remove_file(f)
+
+
+@app.post('/upload')
+@approved
+def upload():
+    # ponytail: 올려 놓고 글을 등록하지 않으면 파일이 남는다. 용량이 문제 되면 post_image 에 없는 오래된 파일을 지우는 정리를 붙인다.
+    name = save_image(request.files.get('image'))
+    session.pop('_flashes', None)
+    if not name:
+        return jsonify(error='jpg, png, gif, webp 이미지만 올릴 수 있습니다.'), 400
+    return jsonify(url=url_for('static', filename='uploads/' + name))
 
 
 def banned_in(*texts):
@@ -470,9 +564,10 @@ def post_fields():
     """(제목, 내용, 공지 여부, 오류 문구). 오류가 있으면 저장하지 않는다."""
     f = request.form
     notice = 1 if g.user['is_admin'] and f.get('notice') else 0
-    title, body = f.get('title', '').strip()[:100], f.get('body', '').strip()[:20000]
-    bad = banned_in(title, body)
-    err = f'금칙어가 들어 있어 등록할 수 없습니다: {bad}' if bad else None if title else '제목을 입력하세요.'
+    title, body = f.get('title', '').strip()[:100], clean(f.get('body', ''))
+    bad = banned_in(title, plain(body))
+    err = f'금칙어가 들어 있어 등록할 수 없습니다: {bad}' if bad else '내용이 너무 깁니다.' if len(body) > 300000 \
+        else None if title else '제목을 입력하세요.'
     return title, body, notice, err
 
 
@@ -486,13 +581,13 @@ def write():
             abort(403)
         title, body, notice, err = post_fields()
         if not err:
-            pid = run('INSERT INTO post(board_id,user_id,title,body,notice) VALUES(?,?,?,?,?)',
+            pid = run('INSERT INTO post(board_id,user_id,title,body,notice,html) VALUES(?,?,?,?,?,1)',
                       bid, g.user['id'], title, body, notice)
-            add_images(pid)
+            sync_images(pid, body)
             return redirect(url_for('post', pid=pid))
         flash(err)
     sel = request.values.get('board_id', type=int) or request.args.get('board', type=int)
-    return render_template('form.html', boards=boards, sel=sel, p=request.form, imgs=[])
+    return render_template('form.html', boards=boards, sel=sel, p=request.form, ed=clean(request.form.get('body')))
 
 
 def own_post(pid):
@@ -509,27 +604,23 @@ def edit(pid):
     if request.method == 'POST':
         title, body, notice, err = post_fields()
         if not err:
-            run('UPDATE post SET title=?, body=?, notice=? WHERE id=?', title, body, notice, pid)
-            for iid in request.form.getlist('del_img', type=int):
-                img = q1('SELECT * FROM post_image WHERE id=? AND post_id=?', iid, pid)
-                if img:
-                    remove_file(img['file'])
-                    run('DELETE FROM post_image WHERE id=?', iid)
-            add_images(pid)
+            run('UPDATE post SET title=?, body=?, notice=?, html=1 WHERE id=?', title, body, notice, pid)
+            sync_images(pid, body)
             return redirect(url_for('post', pid=pid))
         flash(err)
-        p = {**p, 'title': title, 'body': body}   # 쓰던 내용은 그대로 다시 보여 준다
-    return render_template('form.html', boards=None, p=p,
-                           imgs=q('SELECT * FROM post_image WHERE post_id=? ORDER BY id', pid))
+        p = {**p, 'title': title, 'body': body, 'html': 1}   # 쓰던 내용은 그대로 다시 보여 준다
+    ed = p['body'] if p['html'] else legacy_html(p, q('SELECT * FROM post_image WHERE post_id=? ORDER BY id', pid))
+    return render_template('form.html', boards=None, p=p, ed=ed)
 
 
 @app.post('/p/<int:pid>/delete')
 @approved
 def delete(pid):
     p = own_post(pid)
-    for img in q('SELECT file FROM post_image WHERE post_id=?', pid):
-        remove_file(img['file'])
+    files = q('SELECT file FROM post_image WHERE post_id=?', pid)
     run('DELETE FROM post WHERE id=?', pid)  # 사진·댓글은 CASCADE
+    for img in files:
+        remove_file(img['file'])
     if request.form.get('back') == 'admin':
         return redirect(url_for('admin_posts'))
     return redirect(url_for('board', bid=p['board_id']))

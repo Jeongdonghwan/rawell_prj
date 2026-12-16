@@ -57,12 +57,22 @@ def admin_features(adm):
     assert '가입인사' in adm.get('/notices').get_data(as_text=True)
     send(adm, f'/admin/post/{pid}/notice')
     assert row('SELECT notice FROM post WHERE id=?', pid)['notice'] == 0
-    send(adm, f'/p/{pid}/edit', title='가입인사(수정)', body='b', images=(io.BytesIO(png), 'a.png'))
+    assert send(adm, '/upload', image=(io.BytesIO(b'<?php x'), 'a.png')).status_code == 400
+    url = send(adm, '/upload', image=(io.BytesIO(png), 'a.png')).get_json()['url']
+    # 본문 안의 사진(복사해 온 글처럼 전체 주소여도 됨) → post_image 에 기록, 글·표·사진 순서는 쓴 그대로
+    send(adm, f'/p/{pid}/edit', title='가입인사(수정)', body=f'위<table><tr><td>칸</td></tr></table><img src="https://x.kr{url}">아래')
     img = row('SELECT * FROM post_image WHERE post_id=?', pid)
-    assert img and os.path.exists(os.path.join(m.UPLOAD, img['file']))
+    assert img and url.endswith(img['file']) and os.path.exists(os.path.join(m.UPLOAD, img['file']))
     assert row('SELECT title FROM post WHERE id=?', pid)['title'] == '가입인사(수정)'
-    send(adm, f'/p/{pid}/edit', title='가입인사(수정)', body='b', del_img=img['id'])
+    h = adm.get(f'/p/{pid}').get_data(as_text=True)
+    assert f'위<table><tr><td>칸</td></tr></table><img src="{url}">아래' in h
+    # 같은 사진을 쓰는 글(어제 글을 복사해 쓴 경우)이 있으면 한쪽에서 빼도 파일은 남는다
+    send(adm, '/write', board_id=2, title='복사글', body=f'<img src="{url}">')
+    cp = row("SELECT id FROM post WHERE title='복사글'")['id']
+    send(adm, f'/p/{pid}/edit', title='가입인사(수정)', body='b')
     assert not row('SELECT 1 FROM post_image WHERE post_id=?', pid)
+    assert os.path.exists(os.path.join(m.UPLOAD, img['file']))
+    send(adm, f'/p/{cp}/delete')
     assert not os.path.exists(os.path.join(m.UPLOAD, img['file']))
     assert '가입인사(수정)' in adm.get('/admin/posts').get_data(as_text=True)
     r = send(adm, f'/p/{pid}/delete', back='admin')
@@ -143,11 +153,16 @@ def main():
     assert anon.post('/login', data={'username': 'boss', 'pw': 'bosspass1'}).status_code == 400
 
     assert send(adm, '/login', username='boss', pw='bosspass1').status_code == 302
-    assert send(adm, '/write', board_id=1, title='공지 글', body='<script>x</script>', notice='1').status_code == 302
+    bad = ('<script>alert(1)</script><b onclick="x()" style="color:#f00;position:fixed;background:url(x)">굵게</b>'
+           '<img src="http://evil.kr/a.png" onerror="x()"><a href="javascript:x()">링크</a><iframe src="x"></iframe><div>안 닫음')
+    assert send(adm, '/write', board_id=1, title='공지 글', body=bad, notice='1').status_code == 302
     for url in ('/admin/', '/admin/posts', '/admin/boards', '/admin/banners', '/admin/settings', '/p/1/edit', '/write'):
         assert adm.get(url).status_code == 200, url
     html = adm.get('/p/1').get_data(as_text=True)
-    assert '<script>x</script>' not in html and '&lt;script&gt;' in html  # 본문은 글자로만 출력
+    # 본문은 허용한 태그·속성만 남는다
+    assert '<b style="color:#f00">굵게</b><a>링크</a><div>안 닫음</div>' in html
+    html = html[html.index('class="txt rich">'):html.index('</article>')]
+    assert not any(x in html for x in ('alert(1)', 'onclick', 'onerror', 'evil.kr', 'javascript:', '<iframe', 'position'))
 
     # 비회원: 목록은 보이고 본문은 로그인으로
     assert '공지 글' in anon.get('/b/1').get_data(as_text=True)
@@ -215,9 +230,11 @@ def main():
     with m.app.app_context():
         tp = m.run("INSERT INTO post(board_id,user_id,title,body) VALUES(2,1,'표글',?)",
                    '위\n| 이름 | 시간 |\n| 초희 | <b>10:00</b> |\n아래 | 그냥 글')
-        assert '초희▶야간반' in m.table_tpl() and m.table_tpl().startswith('| 테라피스트 |')
+        assert '초희▶야간반' in m.table_tpl() and '<th>테라피스트</th>' in m.table_tpl()
     h = adm.get(f'/p/{tp}').get_data(as_text=True)
     assert '<th>이름</th><th>시간</th>' in h and '<td>초희</td><td>&lt;b&gt;10:00&lt;/b&gt;</td>' in h and '아래 | 그냥 글' in h
+    # 예전 글을 수정 화면에서 열면 표가 편집기 안의 표로 들어온다
+    assert '<th>이름</th><th>시간</th>' in adm.get(f'/p/{tp}/edit').get_data(as_text=True)
     # 맨 위 묶음: 전체글보기 → 출근부 → 후기 → 전체공지, 출근부는 운영자만 작성, 글쓰기 목록에서도 맨 위
     assert tops == ['출근부', '더로웰 후기']
     nav = allp[allp.index('class="menu"'):allp.index('</nav>', allp.index('class="menu"'))]

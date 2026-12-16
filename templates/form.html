@@ -19,30 +19,30 @@
     </select>
     {% endif %}
     <input class="ed-t" name="title" required maxlength="100" value="{{ p.title or '' }}" placeholder="제목을 입력하세요" aria-label="제목">
-    <textarea name="body" maxlength="20000" placeholder="내용을 입력하세요 (표를 넣으면 표 위에 나옵니다. 없으면 비워 두세요)" aria-label="내용">{{ p.body or '' }}</textarea>
-    {% if imgs %}
-    <div class="ed-imgs">
-      <p class="m">첨부된 사진 · 지울 사진을 선택하세요</p>
-      <div class="thumbs">
-        {% for i in imgs %}<label><img src="{{ up(i.file) }}" alt=""><span><input type="checkbox" name="del_img" value="{{ i.id }}"> 삭제</span></label>{% endfor %}
-      </div>
+    <div class="ed-tools" id="tools">
+      <label class="tb">사진<input type="file" id="pic" multiple accept="image/jpeg,image/png,image/gif,image/webp"></label>
+      <button type="button" class="tb" data-do="table">표</button>
+      <button type="button" class="tb" data-do="tpl">출근부 양식</button>
+      <span class="sep"></span>
+      <button type="button" class="tb" data-op="r+" title="커서가 있는 줄 아래에 한 줄 추가">줄 +</button>
+      <button type="button" class="tb" data-op="r-" title="커서가 있는 줄 지우기">줄 −</button>
+      <button type="button" class="tb" data-op="c+" title="커서가 있는 칸 오른쪽에 한 칸 추가">칸 +</button>
+      <button type="button" class="tb" data-op="c-" title="커서가 있는 칸(세로 줄) 지우기">칸 −</button>
+      <span class="sep"></span>
+      <button type="button" class="tb" data-cmd="bold"><b>굵게</b></button>
+      <label class="tb">글자색<input type="color" id="col" value="#c2456a"></label>
+      <button type="button" class="tb" data-cmd="justifyLeft">왼쪽</button>
+      <button type="button" class="tb" data-cmd="justifyCenter">가운데</button>
     </div>
-    {% endif %}
-    <div class="ed-grid" id="grid" hidden>
-      <div class="scroll"><table class="btable"><tbody></tbody></table></div>
-      <div class="gbtns"><button type="button" class="btn sm" id="g-row">줄 추가</button><button type="button" class="btn sm" id="g-del">표 지우기</button></div>
-    </div>
+    <div class="txt rich" id="ed" contenteditable="true" role="textbox" aria-multiline="true" aria-label="내용" data-ph="내용을 입력하세요. 글·표·사진을 원하는 자리에 넣을 수 있고, 다른 글이나 카페의 표를 복사해 붙여 넣을 수 있습니다.">{{ ed|safe }}</div>
+    <input type="hidden" name="body">
+    <template id="tpl">{{ table_tpl() }}</template>
     <div class="ed-bar">
-      <label class="ed-file">사진 첨부
-        <input type="file" name="images" multiple accept="image/jpeg,image/png,image/gif,image/webp">
-      </label>
-      <button type="button" class="ed-file" id="tbl" data-tpl="{{ table_tpl() }}">표 넣기</button>
-      <span class="m">사진은 최대 20장, 합계 30MB · 표는 글 아래에 들어갑니다</span>
+      <span class="m">사진은 커서가 있는 자리에 들어갑니다 · 한 장에 30MB까지</span>
       {% if me.is_admin %}
       <label class="chk"><input type="checkbox" name="notice" value="1"{% if p.notice %} checked{% endif %}> 공지로 등록 (모든 게시판 상단 고정)</label>
       {% endif %}
     </div>
-    <div class="thumbs ed-prev" id="prev" hidden></div>
   </div>
   <div class="w-foot">
     <a class="btn" href="{{ '/p/' ~ p.id if p.id else '/' }}">취소</a>
@@ -50,47 +50,64 @@
   </div>
 </form>
 <script>
-// 사진을 여러 번 나눠 골라도 쌓이게 한다(기본 동작은 새로 고르면 앞의 것이 지워짐). 미리보기를 누르면 빠진다.
-const inp = document.querySelector('.ed-file input'), box = document.getElementById('prev'), dt = new DataTransfer();
-function draw() {
-  inp.files = dt.files;
-  box.replaceChildren(...[...dt.files].map((f, i) => {
-    const b = document.createElement('button');
-    b.type = 'button'; b.title = '누르면 빠집니다';
-    b.append(Object.assign(new Image(), { src: URL.createObjectURL(f), alt: f.name }));
-    b.onclick = () => { dt.items.remove(i); draw(); };
-    return b;
-  }));
-  box.hidden = !dt.files.length;
-}
-inp.onchange = () => {
-  const have = new Set([...dt.files].map(f => f.name + f.size));
-  for (const f of inp.files) if (!have.has(f.name + f.size)) dt.items.add(f);
-  draw();
-};
-inp.addEventListener('cancel', draw);
-// 표: 칸에 직접 써넣는다. 저장할 때 "| 칸 | 칸 |" 줄로 바꿔 본문 끝에 붙이고, 수정할 때는 본문의 표 줄을 다시 표로 꺼낸다.
-const ta = document.querySelector('.ed textarea'), grid = document.getElementById('grid'), gb = grid.querySelector('tbody');
-const isRow = l => /^\s*\|.*\|/.test(l);
-function addRow(cells, head) {
-  const tr = gb.insertRow();
-  cells.forEach(c => { const i = document.createElement('input'); i.value = c; i.setAttribute('aria-label', head ? '머리글' : '칸'); tr.insertCell().append(i); });
-  const x = tr.insertCell(); x.className = 'x';
-  if (!head) { const b = document.createElement('button'); b.type = 'button'; b.textContent = '×'; b.title = '이 줄 지우기'; b.onclick = () => tr.remove(); x.append(b); }
-}
-function load(text) {
-  text.trim().split('\n').forEach((l, n) => addRow(l.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim()), n === 0));
-  grid.hidden = false;
-}
-const old = ta.value.split('\n');
-if (old.some(isRow)) { ta.value = old.filter(l => !isRow(l)).join('\n').trim(); load(old.filter(isRow).join('\n')); }
-document.getElementById('tbl').onclick = e => { if (grid.hidden) load(e.currentTarget.dataset.tpl); grid.scrollIntoView({ block: 'nearest' }); };
-document.getElementById('g-row').onclick = () => addRow(Array(gb.rows[0].cells.length - 1).fill(''), false);
-document.getElementById('g-del').onclick = () => { if (confirm('표를 지울까요?')) { gb.replaceChildren(); grid.hidden = true; } };
-document.querySelector('.write').addEventListener('submit', () => {
-  if (grid.hidden) return;
-  const rows = [...gb.rows].map(r => '| ' + [...r.querySelectorAll('input')].map(i => i.value.replace(/\|/g, '/').trim()).join(' | ') + ' |');
-  ta.value = (ta.value.trimEnd() + '\n\n' + rows.join('\n')).trim() + '\n';
+// 본문 편집기: 글·표·사진을 한 칸에서 자유롭게 섞어 쓴다. 저장할 때 서버가 허용한 태그만 남긴다.
+const form = document.querySelector('.write'), ed = document.getElementById('ed'), tools = document.getElementById('tools');
+let rng;   // 편집기 안의 마지막 커서 자리(사진 고르기·색 고르기로 커서가 빠져도 그 자리에 넣는다)
+document.addEventListener('selectionchange', () => {
+  const s = getSelection();
+  if (s.rangeCount && ed.contains(s.anchorNode)) rng = s.getRangeAt(0);
 });
+function back() {
+  ed.focus();
+  if (rng) { const s = getSelection(); s.removeAllRanges(); s.addRange(rng); }
+}
+function put(html) { back(); document.execCommand('insertHTML', false, html); }
+try { document.execCommand('styleWithCSS', false, true); } catch (e) {}
+
+async function upload(files) {
+  for (const f of files) {
+    const fd = new FormData();
+    fd.append('csrf', form.csrf.value); fd.append('image', f);
+    const j = await fetch('/upload', { method: 'POST', body: fd }).then(r => r.json()).catch(() => ({}));
+    if (j.url) put('<img src="' + j.url + '"><br>'); else alert(j.error || '사진을 올리지 못했습니다. (한 장에 30MB까지)');
+  }
+}
+document.getElementById('pic').onchange = e => { upload([...e.target.files]); e.target.value = ''; };
+document.getElementById('col').oninput = e => { back(); document.execCommand('foreColor', false, e.target.value); };
+// 캡처한 그림처럼 파일만 붙여 넣으면 사진으로 올린다. 글·표를 복사해 온 경우는 브라우저가 그대로 붙인다.
+ed.addEventListener('paste', e => {
+  const fs = [...e.clipboardData.files].filter(f => f.type.startsWith('image/'));
+  if (fs.length && !e.clipboardData.getData('text/html')) { e.preventDefault(); upload(fs); }
+});
+
+function cell() {
+  let n = rng && rng.startContainer;
+  n = n && (n.nodeType === 1 ? n : n.parentElement);
+  return n && ed.contains(n) ? n.closest('td,th') : null;
+}
+const blank = c => { const x = c.cloneNode(false); x.innerHTML = '<br>'; return x; };
+const ops = {
+  'r+': c => { const tr = c.parentElement.cloneNode(false); for (const x of c.parentElement.cells) tr.append(blank(x.tagName === 'TH' ? document.createElement('td') : x)); c.parentElement.after(tr); },
+  'r-': c => c.parentElement.remove(),
+  'c+': c => { const i = c.cellIndex; for (const tr of c.closest('table').rows) { const n = tr.cells[Math.min(i, tr.cells.length - 1)]; n.after(blank(n)); } },
+  'c-': c => { const i = c.cellIndex; for (const tr of [...c.closest('table').rows]) if (tr.cells[i]) tr.cells[i].remove(); },
+};
+tools.addEventListener('mousedown', e => { if (e.target.closest('button')) e.preventDefault(); });   // 버튼을 눌러도 커서 자리를 잃지 않게
+tools.addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.cmd) { back(); document.execCommand(b.dataset.cmd); }
+  else if (b.dataset.do === 'tpl') put(document.getElementById('tpl').innerHTML);
+  else if (b.dataset.do === 'table') put('<table><tbody>' + ('<tr>' + '<td><br></td>'.repeat(3) + '</tr>').repeat(3) + '</tbody></table><p><br></p>');
+  else {
+    const c = cell();
+    if (!c) return alert('표 안의 칸을 먼저 누른 뒤 사용하세요.');
+    const t = c.closest('table');
+    ops[b.dataset.op](c);
+    if (!t.rows.length || !t.rows[0].cells.length) t.remove();
+    rng = null;
+  }
+});
+form.addEventListener('submit', () => { form.body.value = ed.innerHTML; });
 </script>
 {% endblock %}

@@ -165,17 +165,22 @@ main { min-width: 0; }
 .btable td:first-child { background: #fafafb; color: var(--brand); font-weight: 700; }
 .btable td:last-child { color: var(--brand); font-weight: 600; }
 
-/* 글쓰기 표 입력 */
-.ed:has(.ed-grid:not([hidden])) > textarea { min-height: 96px; }
-.ed-grid { padding: 16px 20px; border-bottom: 1px solid var(--hair); }
-.ed-grid .btable { margin: 0; }
-.ed-grid .btable td, .ed-grid .btable th { padding: 0; }
-.ed-grid input { width: 100%; min-width: 84px; border: 0 !important; border-radius: 0 !important; background: none !important; padding: 9px 8px !important; text-align: center; font: inherit; color: inherit; }
-.ed-grid tr:first-child td { background: var(--gray); font-weight: 700; color: inherit; }
-.ed-grid td.x { width: 38px; background: #fff !important; }
-.ed-grid td.x button { width: 100%; height: 36px; border: 0; background: none; color: var(--muted); font-size: 17px; cursor: pointer; }
-.ed-grid td.x button:hover { color: var(--brand); }
-.gbtns { display: flex; gap: 6px; margin-top: 10px; }
+/* 편집기로 쓴 글(글·표·사진이 섞임) — 글 보기와 글쓰기 칸이 같은 모양 */
+.post .body .txt.rich, .ed .txt.rich { white-space: normal; max-width: none; overflow-wrap: anywhere; font-size: 16px; line-height: 1.85; }
+.txt.rich img { display: block; max-width: 100%; height: auto; margin: 10px auto; }
+.txt.rich p, .txt.rich h2, .txt.rich h3 { margin: 0; }
+.txt.rich ul, .txt.rich ol { padding-left: 22px; }
+.txt.rich table { display: block; width: max-content; max-width: 100%; overflow-x: auto; border-collapse: collapse; margin: 10px auto 14px; font-size: 14.5px; line-height: 1.5; text-align: center; white-space: nowrap; }
+.txt.rich th, .txt.rich td { border: 1px solid var(--line); padding: 9px 14px; min-width: 64px; }
+.txt.rich th { background: var(--gray); font-weight: 700; font-size: 13px; }
+.ed .txt.rich { min-height: 440px; padding: 22px 20px; outline: 0; }
+.ed .txt.rich:empty::before { content: attr(data-ph); color: #b3b8c0; }
+.ed .txt.rich td:focus, .ed .txt.rich th:focus { outline: 0; }
+.ed-tools { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 20px; background: var(--gray); border-bottom: 1px solid var(--hair); }
+.ed-tools .tb { position: relative; padding: 7px 12px; border: 1px solid var(--line); border-radius: 2px; background: #fff; font: 600 13px/1.2 inherit; color: var(--ink); cursor: pointer; transition: border-color .2s, color .2s; }
+.ed-tools .tb:hover, .ed-tools .tb:focus-within { border-color: var(--ink); }
+.ed-tools .tb input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.ed-tools .sep { width: 1px; height: 20px; background: var(--line); margin: 0 4px; }
 
 /* 폼 */
 .form { display: grid; gap: 18px; padding-top: 20px; max-width: 760px; }
@@ -191,32 +196,17 @@ main { min-width: 0; }
 .w-act .btn { padding: 8px 20px; font-weight: 700; }
 .ed { border: 1px solid var(--line); border-top: 0; background: #fff; transition: border-color .2s; }
 .ed:focus-within { border-color: var(--ink); }
-.ed > select, .ed > input, .ed > textarea { display: block; width: 100%; border: 0 !important; border-bottom: 1px solid var(--hair) !important; border-radius: 0 !important; outline: 0; }
+.ed > select, .ed > input { display: block; width: 100%; border: 0 !important; border-bottom: 1px solid var(--hair) !important; border-radius: 0 !important; outline: 0; }
 .ed > select { padding: 14px 20px !important; font-size: 13.5px; color: var(--muted); background: var(--gray) !important; cursor: pointer; }
 .ed > .ed-t { padding: 22px 20px 20px !important; font: 600 22px/1.4 var(--serif); letter-spacing: -.02em; }
-.ed > textarea { padding: 22px 20px !important; min-height: 440px; font-size: 15.5px; line-height: 1.8; resize: vertical; }
 .ed ::placeholder { color: #b3b8c0; }
-.ed-imgs { padding: 16px 20px; border-bottom: 1px solid var(--hair); }
-.ed-imgs .thumbs { margin-top: 10px; }
 .ed-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; padding: 12px 20px; background: var(--gray); }
-.ed-file { position: relative; padding: 8px 16px; border: 1px solid var(--ink); border-radius: 2px; background: #fff; font-size: 13px; font-weight: 700; cursor: pointer; transition: background .25s var(--ease), color .25s var(--ease); }
-.ed-file:hover, .ed-file:focus-within { background: var(--ink); color: #fff; }
-.ed-file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .ed-bar .chk { margin-left: auto; display: flex; align-items: center; gap: 7px; font-size: 13.5px; cursor: pointer; }
 .ed-bar .chk input { accent-color: var(--brand); width: 16px; height: 16px; }
-.ed-prev { padding: 16px 20px; border-top: 1px solid var(--hair); }
-.ed-prev button { position: relative; padding: 0; border: 0; background: none; cursor: pointer; line-height: 0; }
-.ed-prev button::after { content: '×'; position: absolute; top: 0; right: 0; width: 22px; height: 22px; background: var(--ink); color: #fff; font: 700 15px/22px sans-serif; text-align: center; }
-.ed-prev button:hover img { opacity: .6; }
 .w-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 .w-foot .btn { padding: 13px 34px; }
 .w-foot .btn.fill { background: var(--brand); border-color: var(--brand); padding: 13px 56px; }
 .w-foot .btn.fill:hover { background: var(--ink); border-color: var(--ink); }
-.thumbs { display: flex; flex-wrap: wrap; gap: 10px; }
-.thumbs[hidden] { display: none; }
-.thumbs label { display: grid; gap: 5px; font-size: 12.5px; cursor: pointer; }
-.thumbs label { font-weight: 400; text-align: center; }
-.thumbs img { width: 90px; height: 90px; object-fit: cover; }
 
 /* 관리자 */
 .atabs { display: flex; flex-wrap: wrap; border-bottom: 2px solid var(--ink); margin-bottom: 18px; }
@@ -311,7 +301,8 @@ main { min-width: 0; }
   .write .bhead { padding-top: 16px; }
   .ainfo { grid-template-columns: repeat(2, 1fr); }
   .ed { border-left: 0; border-right: 0; margin: 0 -16px; }
-  .ed > textarea { min-height: 300px; }
+  .ed .txt.rich { min-height: 300px; padding: 18px 16px; }
+  .ed-tools { padding: 8px 16px; }
   .ed > .ed-t { font-size: 19px; }
   .ed-bar .chk { margin-left: 0; }
   .w-foot .btn { flex: 1; padding: 13px 0 !important; }
