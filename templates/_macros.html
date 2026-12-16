@@ -10,7 +10,7 @@
 {% for p in rows %}
   <li{% if p.notice %} class="notice"{% endif %}>
     <a href="{{ url_for('post', pid=p.id) }}">
-      <span class="t">{% if p.notice %}<b class="tag">공지</b> {% endif %}{% if show_board %}<span class="bn">[{{ p.bname }}]</span> {% endif %}{{ p.title }}{% if p.thumb %} {{ pic() }}{% endif %}{% if p.cc %} <em>[{{ p.cc }}]</em>{% endif %}</span>
+      <span class="t">{% if p.notice %}<b class="tag">공지</b> {% endif %}{% if show_board %}<span class="bn">[{{ p.bname }}]</span> {% endif %}{{ p.title }}{% if p.thumb %} {{ pic() }}{% endif %}{% if p.cc %} <em>[{{ p.cc }}]</em>{% endif %}{% if p.fresh %} <b class="nw" title="새 글">N</b>{% endif %}</span>
       <span class="c">{{ p.nick }}</span><span class="c">{{ day(p) }}</span><span class="c">{{ p.views|num }}</span>
       <span class="m">{{ p.nick }} · {{ day(p) }} · 조회 {{ p.views|num }}</span>
       {% if p.thumb %}<img src="{{ up(p.thumb) }}" alt="" loading="lazy">{% endif %}
@@ -27,7 +27,7 @@
 {% for p in rows %}
   <li{% if p.notice %} class="notice"{% endif %}>
     {% if p.notice %}<b class="tag">공지</b>{% endif %}
-    <a href="{{ url_for('post', pid=p.id) }}">{{ p.title }}</a>{% if p.thumb %}{{ pic() }}{% endif %}{% if p.cc %}<em>[{{ p.cc }}]</em>{% endif %}
+    <a href="{{ url_for('post', pid=p.id) }}">{{ p.title }}</a>{% if p.thumb %}{{ pic() }}{% endif %}{% if p.cc %}<em>[{{ p.cc }}]</em>{% endif %}{% if p.fresh %}<b class="nw" title="새 글">N</b>{% endif %}
     <span>{{ p.views|num }}</span>
   </li>
 {% else %}
@@ -42,7 +42,7 @@
   <li>
     <a href="{{ url_for('post', pid=p.id) }}">
       <span class="ph">{% if p.thumb %}<img src="{{ up(p.thumb) }}" alt="" loading="lazy">{% endif %}</span>
-      <strong>{{ p.title }}</strong>
+      <strong>{{ p.title }}{% if p.fresh %} <b class="nw" title="새 글">N</b>{% endif %}</strong>
       <span class="m">{{ p.nick }}</span>
       <span class="m">{{ day(p) }} · 조회 {{ p.views|num }}</span>
     </a>

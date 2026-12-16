@@ -227,6 +227,11 @@ def main():
         tops = [r['name'] for r in m.q("SELECT b.name FROM board b JOIN board_group g ON g.id=b.group_id WHERE g.name='-' ORDER BY b.ord")]
     allp = adm.get('/all').get_data(as_text=True)
     assert allp.index('TOPNOTICE') < allp.index('LATEST')
+    with m.app.app_context():   # 새 글 N 표시: 24시간 안에 쓴 글만
+        m.run("INSERT INTO post(board_id,user_id,title,created) VALUES(2,1,'OLDPOST',datetime('now','localtime','-2 day'))")
+    al = adm.get('/all').get_data(as_text=True)
+    line = lambda t: al[al.index(t):al.index('</li>', al.index(t))]
+    assert 'class="nw"' in line('LATEST') and 'class="nw"' not in line('OLDPOST')
     # 본문 표: | 로 시작하는 줄 → 표, 내용은 이스케이프
     with m.app.app_context():
         tp = m.run("INSERT INTO post(board_id,user_id,title,body) VALUES(2,1,'표글',?)",

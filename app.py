@@ -449,7 +449,8 @@ def remove_file(name):
 
 POST_SQL = """SELECT p.*, u.nick, b.name bname, b.admin_only,
   (SELECT file FROM post_image WHERE post_id=p.id ORDER BY id LIMIT 1) thumb,
-  (SELECT COUNT(*) FROM comment WHERE post_id=p.id) cc
+  (SELECT COUNT(*) FROM comment WHERE post_id=p.id) cc,
+  p.created > datetime('now','localtime','-1 day') fresh
   FROM post p JOIN user u ON u.id=p.user_id JOIN board b ON b.id=p.board_id """
 
 
