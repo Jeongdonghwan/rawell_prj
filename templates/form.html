@@ -97,22 +97,24 @@ async function pasteHtml(html) {
   }
   const MENU = /^(셀 병합|셀 분할|행 분할|열 분할|너비 맞춤|삭제|행 삭제|열 삭제|표 삭제)$/;   // 표를 눌렀을 때 뜨는 메뉴
   for (const u of d.querySelectorAll('ul')) if (u.children.length && [...u.children].every(li => MENU.test(li.textContent.trim()))) u.remove();
-  for (let again = true; again;) {   // 글자도 사진도 없는 빈 껍데기 지우기
-    again = false;
-    for (const x of d.querySelectorAll('ul,li,div,span,p')) if (!x.textContent.trim() && !x.querySelector('img,table,br,hr')) { x.remove(); again = true; }
-  }
-  let lost = 0;
+  let lost = 0, why = '';
   const imgs = [...d.querySelectorAll('img')];
   for (const [i, img] of imgs.entries()) {
     const src = img.dataset.lazySrc || img.getAttribute('src') || '';
     if (src.includes('/static/uploads/')) continue;
     note.textContent = `사진 가져오는 중… (${i + 1}/${imgs.length})`;
-    const j = /^https:\/\/[a-z0-9.-]+\.pstatic\.net\//.test(src) ? await send('/fetch', 'src', src) : {};
-    if (j.url) img.setAttribute('src', j.url); else { img.remove(); lost++; }
+    let j = {};
+    if (/^https:\/\/[a-z0-9.-]+\.pstatic\.net\//.test(src)) j = await send('/fetch', 'src', src);
+    else if (src.startsWith('data:image/')) j = await send('/upload', 'image', await (await fetch(src)).blob());
+    if (j.url) img.setAttribute('src', j.url); else { img.remove(); lost++; why = why || src.slice(0, 70); }
+  }
+  for (let again = true; again;) {   // 글자도 사진도 없는 빈 껍데기 지우기
+    again = false;
+    for (const x of d.querySelectorAll('ul,li,div,span,p')) if (!x.textContent.trim() && !x.querySelector('img,table,br,hr')) { x.remove(); again = true; }
   }
   note.textContent = was;
   put(d.innerHTML);
-  if (lost) alert('사진 ' + lost + '장은 가져오지 못했습니다. "사진" 버튼으로 직접 올려 주세요.');
+  if (lost) alert('사진 ' + lost + '장은 가져오지 못했습니다. "사진" 버튼으로 직접 올려 주세요.\n(주소: ' + (why || '없음') + ')');
 }
 
 function cell() {
