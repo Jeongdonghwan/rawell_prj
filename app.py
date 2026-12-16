@@ -3,12 +3,15 @@
 실행:        python app.py                       (개발 서버 http://127.0.0.1:5050, 포트 변경은 환경변수 PORT)
 관리자 생성: python app.py admin <아이디> [비밀번호]   (비밀번호 생략 시 입력창)
 """
+import io
 import os
 import re
 import secrets
 import sqlite3
 import sys
 import time
+import urllib.parse
+import urllib.request
 import uuid
 from functools import wraps
 from html import escape
@@ -16,6 +19,7 @@ from html.parser import HTMLParser
 
 from flask import Flask, abort, flash, g, redirect, render_template, request, session, url_for, jsonify
 from markupsafe import Markup
+from werkzeug.datastructures import FileStorage
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -541,11 +545,37 @@ def sync_images(pid, body):
 @approved
 def upload():
     # ponytail: 올려 놓고 글을 등록하지 않으면 파일이 남는다. 용량이 문제 되면 post_image 에 없는 오래된 파일을 지우는 정리를 붙인다.
-    name = save_image(request.files.get('image'))
+    return uploaded(request.files.get('image'))
+
+
+def uploaded(f):
+    name = save_image(f)
     session.pop('_flashes', None)
     if not name:
         return jsonify(error='jpg, png, gif, webp 이미지만 올릴 수 있습니다.'), 400
     return jsonify(url=url_for('static', filename='uploads/' + name))
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None
+
+
+@app.post('/fetch')
+@approved
+def fetch_image():
+    """네이버 카페 글을 복사해 붙일 때 그 안의 사진을 우리 서버로 가져온다. 네이버 사진 서버(pstatic.net) 주소만 받는다."""
+    url = request.form.get('src', '')
+    if not re.match(r'https://[a-z0-9.-]+\.pstatic\.net/', url):
+        return jsonify(error='가져올 수 없는 주소입니다.'), 400
+    try:
+        req = urllib.request.Request(urllib.parse.quote(url, safe=":/?&=%~._-+,;@!*'()"),
+                                     headers={'User-Agent': 'Mozilla/5.0', 'Referer': 'https://cafe.naver.com/'})
+        with urllib.request.build_opener(NoRedirect).open(req, timeout=10) as r:
+            data = r.read(30 * 1024 * 1024)
+    except Exception:
+        return jsonify(error='사진을 가져오지 못했습니다.'), 400
+    return uploaded(FileStorage(io.BytesIO(data), filename='x'))
 
 
 def banned_in(*texts):

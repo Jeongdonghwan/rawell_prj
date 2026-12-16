@@ -58,6 +58,7 @@ def admin_features(adm):
     send(adm, f'/admin/post/{pid}/notice')
     assert row('SELECT notice FROM post WHERE id=?', pid)['notice'] == 0
     assert send(adm, '/upload', image=(io.BytesIO(b'<?php x'), 'a.png')).status_code == 400
+    assert send(adm, '/fetch', src='https://evil.kr/a.pstatic.net/x.png').status_code == 400
     url = send(adm, '/upload', image=(io.BytesIO(png), 'a.png')).get_json()['url']
     # 본문 안의 사진(복사해 온 글처럼 전체 주소여도 됨) → post_image 에 기록, 글·표·사진 순서는 쓴 그대로
     send(adm, f'/p/{pid}/edit', title='가입인사(수정)', body=f'위<table><tr><td>칸</td></tr></table><img src="https://x.kr{url}">아래')

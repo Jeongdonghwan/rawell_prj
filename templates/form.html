@@ -38,7 +38,7 @@
     <input type="hidden" name="body">
     <template id="tpl">{{ table_tpl() }}</template>
     <div class="ed-bar">
-      <span class="m">사진은 커서가 있는 자리에 들어갑니다 · 한 장에 30MB까지</span>
+      <span class="m" id="note">사진은 커서가 있는 자리에 들어갑니다 · 한 장에 30MB까지</span>
       {% if me.is_admin %}
       <label class="chk"><input type="checkbox" name="notice" value="1"{% if p.notice %} checked{% endif %}> 공지로 등록 (모든 게시판 상단 고정)</label>
       {% endif %}
@@ -64,11 +64,14 @@ function back() {
 function put(html) { back(); document.execCommand('insertHTML', false, html); }
 try { document.execCommand('styleWithCSS', false, true); } catch (e) {}
 
+function send(url, k, v) {
+  const fd = new FormData();
+  fd.append('csrf', form.csrf.value); fd.append(k, v);
+  return fetch(url, { method: 'POST', body: fd }).then(r => r.json()).catch(() => ({}));
+}
 async function upload(files) {
   for (const f of files) {
-    const fd = new FormData();
-    fd.append('csrf', form.csrf.value); fd.append('image', f);
-    const j = await fetch('/upload', { method: 'POST', body: fd }).then(r => r.json()).catch(() => ({}));
+    const j = await send('/upload', 'image', f);
     if (j.url) put('<img src="' + j.url + '"><br>'); else alert(j.error || '사진을 올리지 못했습니다. (한 장에 30MB까지)');
   }
 }
@@ -76,9 +79,41 @@ document.getElementById('pic').onchange = e => { upload([...e.target.files]); e.
 document.getElementById('col').oninput = e => { back(); document.execCommand('foreColor', false, e.target.value); };
 // 캡처한 그림처럼 파일만 붙여 넣으면 사진으로 올린다. 글·표를 복사해 온 경우는 브라우저가 그대로 붙인다.
 ed.addEventListener('paste', e => {
-  const fs = [...e.clipboardData.files].filter(f => f.type.startsWith('image/'));
-  if (fs.length && !e.clipboardData.getData('text/html')) { e.preventDefault(); upload(fs); }
+  const fs = [...e.clipboardData.files].filter(f => f.type.startsWith('image/')), html = e.clipboardData.getData('text/html');
+  if (html) { e.preventDefault(); pasteHtml(html); }
+  else if (fs.length) { e.preventDefault(); upload(fs); }
 });
+// 복사해 온 글 다듬기: 네이버 글쓰기 화면에서 복사하면 따라오는 버튼 글자("0열 선택", "이미지 삭제" 등)를 빼고,
+// 네이버에 있는 사진은 우리 서버로 가져와 같은 자리에 넣는다.
+const JUNK = /^(\d+(열|행) 선택|\d+(열|행) 다음에 (열|행) 추가|셀 전체 선택|열 너비 조절|행 높이 조절|이미지 삭제|사진 삭제|사진 편집|AI 활용 설정|사진 설명을 입력하세요\.?)$/;
+async function pasteHtml(html) {
+  const d = new DOMParser().parseFromString(html, 'text/html').body, note = document.getElementById('note'), was = note.textContent;
+  d.querySelectorAll('button,script,style,.blind,.se-blind').forEach(x => x.remove());
+  for (const x of [...d.querySelectorAll('span,p,li,a,div')]) {
+    const t = x.textContent.trim(), p = x.previousElementSibling;
+    if (x.children.length || !JUNK.test(t)) continue;
+    if (t === '이미지 삭제' && p && p.textContent.trim() === '대표') p.remove();
+    x.remove();
+  }
+  const MENU = /^(셀 병합|셀 분할|행 분할|열 분할|너비 맞춤|삭제|행 삭제|열 삭제|표 삭제)$/;   // 표를 눌렀을 때 뜨는 메뉴
+  for (const u of d.querySelectorAll('ul')) if (u.children.length && [...u.children].every(li => MENU.test(li.textContent.trim()))) u.remove();
+  for (let again = true; again;) {   // 글자도 사진도 없는 빈 껍데기 지우기
+    again = false;
+    for (const x of d.querySelectorAll('ul,li,div,span,p')) if (!x.textContent.trim() && !x.querySelector('img,table,br,hr')) { x.remove(); again = true; }
+  }
+  let lost = 0;
+  const imgs = [...d.querySelectorAll('img')];
+  for (const [i, img] of imgs.entries()) {
+    const src = img.dataset.lazySrc || img.getAttribute('src') || '';
+    if (src.includes('/static/uploads/')) continue;
+    note.textContent = `사진 가져오는 중… (${i + 1}/${imgs.length})`;
+    const j = /^https:\/\/[a-z0-9.-]+\.pstatic\.net\//.test(src) ? await send('/fetch', 'src', src) : {};
+    if (j.url) img.setAttribute('src', j.url); else { img.remove(); lost++; }
+  }
+  note.textContent = was;
+  put(d.innerHTML);
+  if (lost) alert('사진 ' + lost + '장은 가져오지 못했습니다. "사진" 버튼으로 직접 올려 주세요.');
+}
 
 function cell() {
   let n = rng && rng.startContainer;
